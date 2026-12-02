@@ -1,0 +1,78 @@
+# Requirements
+
+Requirements use EARS (Easy Approach to Requirements Syntax).
+
+---
+
+## Cut
+
+**REQ-01** While the user is on the Cut screen, the system shall accept a whole-number amount (1–9 999), a currency label (1–8 characters), a memo (1–80 characters), and two nicknames (1–30 characters each).
+
+**REQ-02** When the user submits the Cut form with valid inputs, the system shall:
+  - generate an ECDSA P-256 keypair;
+  - generate two independent random 32-byte secrets (`stockSecret`, `foilSecret`);
+  - compute `stockHash = SHA-256(stockSecret)` and `foilHash = SHA-256(foilSecret)`;
+  - produce a `TallyRecord` that includes: amount, currency, memo, creditor nickname, debtor nickname, ISO-8601 creation timestamp, public key (JWK), `stockHash` (Base64url), `foilHash` (Base64url), and a signature (Base64url) over the canonical JSON of all those fields.
+
+**REQ-03** When the user submits the Cut form with invalid inputs, the system shall display inline validation messages and not generate a record.
+
+**REQ-04** When a `TallyRecord` is created, the system shall compute a SHA-256 hash of its canonical JSON and use that hash as the seed for all deterministic drawing.
+
+---
+
+## Split
+
+**REQ-05** When a record has been cut, the system shall render the full stick on a canvas and then animate it splitting into a stock half and a foil half.
+
+**REQ-06** When the stick is split, the system shall encode each half as a URL fragment (`#`) and display it as both a copyable link and a QR code.
+
+**REQ-07** When the user activates "Save image", the system shall export the visible half canvas as a PNG download.
+
+**REQ-08** Each half URL shall carry: the full `TallyRecord` (including both hashes, public key and signature), the role field (`"stock"` or `"foil"`), and the plaintext secret for that role only (`stockSecret` in the stock half, `foilSecret` in the foil half). The other role's plaintext secret shall not be present.
+
+**REQ-09** Notches represent the amount and are cut across the full stick before splitting, so the system shall draw identical notches on both the stock half and the foil half.
+
+---
+
+## Match
+
+**REQ-10** When the user opens the Match screen, the system shall accept two half-URLs by paste or by auto-loading from the current URL fragment.
+
+**REQ-11** When two halves are present, the system shall evaluate all five match conditions in order:
+  1. The canonical JSON of both records is byte-for-byte identical.
+  2. The public keys embedded in both halves are identical.
+  3. The signature is cryptographically valid over the canonical JSON using the embedded public key (verified independently on each half).
+  4. The two role fields are exactly `"stock"` and `"foil"` (one of each; two copies of the same role shall not match).
+  5. Each half's plaintext secret hashes to the hash stored for its role in the record: `SHA-256(half.secret) === record[half.role + "Hash"]`.
+
+**REQ-12** When all five match conditions pass, the system shall animate the halves snapping together and display a "Verified" banner.
+
+**REQ-13** When any match condition fails, the system shall animate the halves misaligning, display a "Tampered" banner, and indicate which condition failed.
+
+---
+
+## Forge demo
+
+**REQ-14** When the user activates the "Forge it yourself" demo button (available on the Match screen), the system shall load a pre-cut demo stick, alter the amount in one half's record, and run the match — causing a visible rejection with the message "Records differ".
+
+---
+
+## Drawing
+
+**REQ-15** The system shall derive a pure geometry description of the stick (grain lines, notch positions and widths, split-edge path) deterministically from the SHA-256 hash of the record's canonical JSON. The canvas renders this description; no random decisions are made at render time.
+
+**REQ-16** Notch widths shall follow the *Dialogue concerning the Exchequer* (12th century) scale: 1000 = palm's width, 100 = thumb-width, 20 = little-finger-width, 1 = barleycorn. The app shall display a footnote crediting this source and noting it has not been independently verified.
+
+**REQ-17** The stock half shall show the upper portion of the split stick; the foil half shall show the lower portion. Both halves shall show identical notches. The split edge profile shall be complementary on both halves for a matching pair.
+
+---
+
+## Non-functional
+
+**REQ-18** The app shall be a fully static site (no backend, no accounts, no analytics) deployable to any static host.
+
+**REQ-19** The app shall be usable on a 375 px wide mobile viewport with touch controls.
+
+**REQ-20** All cryptographic operations shall use the browser's native Web Crypto API; no third-party crypto library shall be used.
+
+**REQ-21** The UI shall display a plain-language disclaimer: tampering is detected by comparing halves; this is not proof of authorship and not a legal document.

@@ -1,0 +1,15 @@
+{
+  "hooks": [
+    {
+      "name": "Run tests on source save",
+      "event": "file_save",
+      "filters": {
+        "path_pattern": "^(src|tests)/.*\\.(ts|tsx)$"
+      },
+      "action": {
+        "type": "command",
+        "command": "npm test"
+      }
+    }
+  ]
+}
