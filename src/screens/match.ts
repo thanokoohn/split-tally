@@ -366,15 +366,56 @@ function showLoadMenu(role: 'stock' | 'foil'): void {
   title.style.marginTop = '0';
   modal.appendChild(title);
   
-  // Scan QR button
+  // Easiest path: the phone's own camera app. A web page cannot open it in live QR mode,
+  // so say it plainly; the half link then opens this screen and verifies by itself.
+  const hint = document.createElement('p');
+  hint.textContent =
+    "Easiest: open your phone's normal camera, point it at the other phone's half QR, and tap the link. " +
+    'It checks the match by itself. Open the link in the same browser you used here.';
+  hint.style.cssText = 'padding: 0.75rem; margin: 0.5rem 0 1rem; background: #3a2a1a; border-radius: 4px; line-height: 1.5;';
+  modal.appendChild(hint);
+  
+  const buttonCss = 'display: block; box-sizing: border-box; width: 100%; padding: 1rem; margin: 0.5rem 0; font-size: 1rem; text-align: center; cursor: pointer;';
+  
+  // Same camera app, from inside the page: take one picture of the QR
+  const photoLabel = document.createElement('label');
+  photoLabel.className = 'btn-primary';
+  photoLabel.textContent = 'Take a picture of the QR';
+  photoLabel.style.cssText = buttonCss;
+  const photoInput = document.createElement('input');
+  photoInput.type = 'file';
+  photoInput.accept = 'image/*';
+  photoInput.setAttribute('capture', 'environment');
+  photoInput.style.display = 'none';
+  photoLabel.appendChild(photoInput);
+  const photoStatus = document.createElement('p');
+  photoInput.addEventListener('change', async () => {
+    const file = photoInput.files?.[0];
+    if (!file) return;
+    photoStatus.textContent = 'Reading picture...';
+    try {
+      const { data } = await scanFromImage(file);
+      const at = data.indexOf('#h=');
+      if (at < 0) {
+        photoStatus.textContent = 'That is not a half QR. Try again.';
+      } else {
+        overlay.remove();
+        await loadHalfFromLink(data.slice(at + 3));
+        await showLoadResult();
+      }
+    } catch (err) {
+      photoStatus.textContent = `Could not read the picture: ${err instanceof Error ? err.message : 'Unknown error'}`;
+    }
+    photoInput.value = '';
+  });
+  modal.appendChild(photoLabel);
+  modal.appendChild(photoStatus);
+  
+  // In-page live scan stays available, but some phones render it blurry
   const scanBtn = document.createElement('button');
-  scanBtn.textContent = 'Scan QR Code';
-  scanBtn.style.cssText = `
-    width: 100%;
-    padding: 1rem;
-    margin: 0.5rem 0;
-    font-size: 1rem;
-  `;
+  scanBtn.textContent = 'Live scan inside the page (blurry on some phones)';
+  scanBtn.className = 'btn-secondary';
+  scanBtn.style.cssText = buttonCss;
   scanBtn.addEventListener('click', () => {
     document.body.removeChild(overlay);
     startScanForHalf(role);
