@@ -9,6 +9,7 @@ import { renderMatchScreen } from './screens/match';
 import { renderForgeScreen } from './screens/forge';
 import { renderStoryScreen } from './screens/story';
 import { THEME_CSS } from './theme';
+import { registerServiceWorker } from './pwa';
 
 let themeInjected = false;
 
@@ -225,11 +226,17 @@ function renderAboutScreen(root: HTMLElement): void {
     }
   }
 
+  const offlineNote = document.createElement('p');
+  offlineNote.textContent = 'After one visit it also opens without a network.';
+  offlineNote.style.cssText = 'line-height: 1.65; margin-top: 1.5rem;';
+  container.appendChild(offlineNote);
+
   root.appendChild(container);
 }
 
 // Initialize
 window.addEventListener('hashchange', render);
 window.addEventListener('DOMContentLoaded', render);
+registerServiceWorker();
 
 
