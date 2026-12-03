@@ -7,6 +7,7 @@ import { encodeOffer } from '../encoding';
 import { storePendingOffer } from '../pending-offers';
 import { generateQRDataURL } from '../qr-display';
 import { createShareControls } from '../share-link';
+import { mountVoiceInput } from '../voice';
 import type { TallyOffer } from '../record-v2';
 
 export async function renderCutScreen(root: HTMLElement): Promise<void> {
@@ -22,6 +23,8 @@ export async function renderCutScreen(root: HTMLElement): Promise<void> {
           Play the Halloween story \u2014 no second phone needed
         </button>
       </div>
+
+      <div id="voice-area"></div>
 
       <div class="form-container">
         <h2>Cut a New Stick</h2>
@@ -65,6 +68,8 @@ export async function renderCutScreen(root: HTMLElement): Promise<void> {
   const btn = document.getElementById('btn-cut') as HTMLButtonElement;
   const demoBtn = document.getElementById('btn-demo') as HTMLButtonElement;
   const storyBtn = document.getElementById('btn-story') as HTMLButtonElement;
+
+  mountVoiceInput(document.getElementById('voice-area') as HTMLElement);
   
   storyBtn.addEventListener('click', () => {
     location.hash = '#story';

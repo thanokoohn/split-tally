@@ -256,3 +256,23 @@ The system shall pass all v1 property tests (P-A through P-F), plus these new pr
 
 **REQ-V2-69** All changes shall maintain 100% test coverage (43 v1 tests continue passing; new v2 features shall add ~20 new tests including P-A-v2 through P-M).
 
+---
+
+## Part E: Speak the deal (voice input on the Cut screen)
+
+**REQ-V2-70** The Cut screen shall show, above the form, a large "Speak the deal" button and a small language choice, English (en-US) or 한국어 (ko-KR), only when `window.SpeechRecognition` or `window.webkitSpeechRecognition` exists. Otherwise it shall show one small line: "Voice input is not available in this browser."
+
+**REQ-V2-71** While listening the button shall read "Listening... tap to stop". Errors (not-allowed, no-speech, network, and any other code) shall show a clear message. The button shall always return to its idle state, including when `start()` throws or no event arrives (watchdog timeout).
+
+**REQ-V2-72** After a result the screen shall show "Heard: <transcript>", fill ONLY the fields the parser recognised, highlight them, and say "Check the fields, then press Cut the Stick." The system shall NEVER submit or click Cut automatically.
+
+**REQ-V2-73** Under the button the screen shall show: "Voice uses your browser's speech service, which may send audio to its vendor. The stick itself uses no server."
+
+**REQ-V2-74** The lender cuts the stick. When the sentence says the speaker borrowed ("I borrowed 20 dollars from Alice"), the fields shall still be filled and the screen shall warn: "The lender cuts the stick. Ask Alice to cut it."
+
+**REQ-V2-75** A pure parser `parseDeal(text, lang)` in `src/voice-parse.ts` shall return `{ amount?, currency?, memo?, creditor?, debtor?, speakerBorrowed?, problem? }`. English forms: "I lent Bob 50 dollars for lunch", "Bob owes me twenty five euros for tickets", "Alice lent Bob 12 pounds for pizza", "I borrowed 20 dollars from Alice for a taxi". Number words up to 9999 and digits. Currencies: dollar(s)=USD, euro(s)=EUR, pound(s)=GBP, won=KRW, yen=JPY, shilling(s)=shilling. Korean forms: "밥에게 점심값으로 50달러 빌려줬어", "민수한테 택시비 8000원 빌려줬어", with 천 and 백 units. "I", "me" and the speaker leave that nickname field unchanged.
+
+**REQ-V2-76** An amount outside 1-9999 shall not be filled and shall set `problem` to "Amount must be between 1 and 9999." Values shall respect the form limits (currency 8, memo 80, nickname 30 characters). An unrecognised sentence shall return only a `problem` text and change nothing.
+
+**REQ-V2-77** All transcript and parsed text shall be written with `textContent`. Voice input shall add no server, account, or analytics.
+

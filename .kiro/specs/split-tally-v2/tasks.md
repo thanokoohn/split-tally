@@ -454,6 +454,17 @@ npx serve dist -p 5173
 
 ---
 
+### T16c — Part E: Speak the deal (REQ-V2-70..77)
+
+- [x] `src/voice-parse.ts`: pure `parseDeal(text, lang)` for English and Korean.
+- [x] `src/voice.ts`: `mountVoiceInput` (button, language choice, privacy line, "Heard:" output, field highlight, lender warning, error handling, watchdog).
+- [x] `src/screens/cut.ts`: `#voice-area` above the form, mounted on render.
+- [x] `tests/voice-parse.test.ts`: every example sentence, the 50000 won range case, nonsense input.
+- [x] `tests/voice-input.test.ts`: fake SpeechRecognition in jsdom (result fills fields and does not submit, error re-enables the button, API missing shows the unavailable line).
+- [ ] Run `npx tsc --noEmit`, `npx vitest run`, `npm run build` (done by the maintainer).
+
+---
+
 ### T17 — Kiro usage tasks (2 hours)
 
 #### T17a — Update steering files

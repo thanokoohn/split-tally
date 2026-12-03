@@ -840,6 +840,16 @@ Split Tally v2 — built for **Kiroween 2026**, Resurrection category.
 
 ---
 
+## Part E: Speak the deal (voice input)
+
+- `src/voice-parse.ts`: pure `parseDeal(text, lang)`. English: find "<number> <currency>" (digits or number words up to 9999, plus larger values only so they can be rejected), then read the words before it as "<subject> <lent|loaned|owes|owe|borrowed> [<object>]" and the words after it as "[to|from <name>] [for <memo>]". Korean: find "<number><currency>" with 천/백/십/만 units, then read "<name>에게/한테/께" as the other party, 빌려줬 (lent) or 빌렸 (borrowed) as the verb, and the leftover words as the memo (trailing 으로/로 removed). Speaker words (I, me, 나, 내가, ...) map to "leave unchanged".
+- `src/voice.ts`: `mountVoiceInput(container)` builds the button, language select, privacy line, and output area with `textContent` only. It reads the Cut form inputs by id (`f-amount`, `f-currency`, `f-memo`, `f-creditor`, `f-debtor`), sets only recognised ones, and adds the `voice-filled` class and an outline. The highlight is removed when the user edits that field. It never clicks `#btn-cut`.
+- State machine: idle -> listening -> idle. Every path ends in idle: result, error, end, a `start()` exception, a 20 s watchdog while listening, and a 4 s watchdog after the user taps stop.
+- `src/screens/cut.ts` adds `<div id="voice-area">` above the form container and mounts the block there.
+- Tests: `tests/voice-parse.test.ts` (node) and `tests/voice-input.test.ts` (jsdom, fake SpeechRecognition).
+
+---
+
 ## Task ordering strategy (for 2-day timeline)
 
 **Goal**: working end-to-end demo (intro → cut → offer QR → scan → accept → acceptance QR → scan → crack → match → seam → Forge Lab → settle → burn) by end of Day 1.
