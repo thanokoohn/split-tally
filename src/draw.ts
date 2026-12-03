@@ -67,11 +67,13 @@ function rngRange(next: () => number, min: number, max: number): number {
 export const STICK_WIDTH  = 480;
 export const STICK_HEIGHT = 120;
 
-// Notch widths per denomination (Exchequer scale)
-const NOTCH_WIDTHS: Record<number, number> = { 1000: 24, 100: 14, 20: 8, 1: 3 };
-const NOTCH_DEPTH  = 18;   // V-notch depth into stick from each edge
-const NOTCH_GAP    = 3;
-const NOTCH_MARGIN = 20;
+// Notch widths per denomination (Exchequer scale) - increased for visibility
+const NOTCH_WIDTHS: Record<number, number> = { 1000: 32, 100: 20, 20: 12, 1: 7 };
+const NOTCH_DEPTH  = 28;   // V-notch depth into stick from each edge (increased)
+const NOTCH_GAP    = 6;    // Increased gap between notches
+const NOTCH_MARGIN = 30;   // Smaller margins to spread notches across stick
+const GROUP_GAP    = 14;
+const MAX_SPREAD   = 30;
 
 // ── describeStick ──────────────────────────────────────────────────────────
 
@@ -160,20 +162,29 @@ export function describeStickWithSeed(amount: number, seed: Uint8Array): StickGe
   ];
 
   const availableWidth = STICK_WIDTH - NOTCH_MARGIN * 2;
+  // A wider gap wherever the denomination changes, so the groups can be counted
+  const groupBreaks = denominations.filter((d, i) => i > 0 && d !== denominations[i - 1]).length;
   const rawSpan =
     denominations.reduce((s, d) => s + NOTCH_WIDTHS[d], 0) +
-    Math.max(0, denominations.length - 1) * NOTCH_GAP;
+    Math.max(0, denominations.length - 1) * NOTCH_GAP +
+    groupBreaks * GROUP_GAP;
   const scale = rawSpan > availableWidth ? availableWidth / rawSpan : 1;
 
-  const scaledGap = NOTCH_GAP * scale;
+  // Spread small amounts along the stick instead of bunching them at one end
+  const spare = availableWidth * 0.9 - rawSpan * scale;
+  const spread = denominations.length > 1
+    ? Math.min(MAX_SPREAD, Math.max(0, spare / (denominations.length - 1)))
+    : 0;
+
   const notches: Notch[] = [];
   let cursorX = NOTCH_MARGIN;
-  for (const denom of denominations) {
+  denominations.forEach((denom, i) => {
+    if (i > 0 && denom !== denominations[i - 1]) cursorX += GROUP_GAP * scale;
     const scaledWidth = NOTCH_WIDTHS[denom] * scale;
     const jitter = rngRange(next, -1, 1) * scale;
     notches.push({ x: cursorX + jitter, width: scaledWidth, depth: NOTCH_DEPTH, denomination: denom });
-    cursorX += scaledWidth + scaledGap;
-  }
+    cursorX += scaledWidth + NOTCH_GAP * scale + spread;
+  });
 
   // Split path
   const splitPath: number[] = [];
@@ -245,31 +256,27 @@ export function renderStick(
 
   if (role !== 'full') { ctx.save(); ctx.clip(halfPath); }
 
-  // ── Cylinder shading: hazel wood ────────────────────────────────
-  // The stick is a cylinder; we simulate it with a horizontal radial gradient
-  // giving a highlight down the middle and darker bark at the top and bottom edges.
-
-  // Base wood colour: warm hazel
+  // ── Cylinder shading: flat split hazel wood ────────────────────────────────
+  // Less tube-like, more like a split flat stick
   const cylGrad = ctx.createLinearGradient(0, 0, 0, H);
-  cylGrad.addColorStop(0,    '#3a1c06');   // dark bark top
-  cylGrad.addColorStop(0.08, '#7a3a0e');   // bark-to-sapwood
-  cylGrad.addColorStop(0.22, '#b06030');   // sapwood
-  cylGrad.addColorStop(0.42, '#d4904a');   // mid-highlight
-  cylGrad.addColorStop(0.50, '#e8b060');   // brightest point (top of cylinder)
-  cylGrad.addColorStop(0.62, '#c07838');   // receding
-  cylGrad.addColorStop(0.80, '#7a3a0e');   // lower sapwood
-  cylGrad.addColorStop(0.92, '#4a1e08');   // bark
-  cylGrad.addColorStop(1,    '#2a0e02');   // dark bottom
+  cylGrad.addColorStop(0,    '#4a2410');   // lighter bark top
+  cylGrad.addColorStop(0.10, '#8a5020');   // bark-to-sapwood
+  cylGrad.addColorStop(0.25, '#c07838');   // sapwood
+  cylGrad.addColorStop(0.45, '#d89050');   // mid-tone
+  cylGrad.addColorStop(0.55, '#d89050');   // flat center (less cylinder)
+  cylGrad.addColorStop(0.75, '#c07838');   // receding
+  cylGrad.addColorStop(0.90, '#8a5020');   // lower sapwood
+  cylGrad.addColorStop(1,    '#4a2410');   // lighter bottom
   ctx.fillStyle = cylGrad;
   ctx.fillRect(0, 0, W, H);
 
   // ── Bark edge texture (top and bottom bands) ────────────────────
-  const barkH = Math.round(H * 0.09);  // height of visible bark at each edge
+  const barkH = Math.round(H * 0.07);  // thinner bark bands (less tube-like)
   const bjCount = geometry.barkJitter.length;
 
   function drawBarkBand(edgeY: number, dir: 1 | -1): void {
     c.save();
-    c.fillStyle = dir === 1 ? '#2a0e04' : '#1a0a02';
+    c.fillStyle = dir === 1 ? '#3a1c08' : '#2a1404';
     c.beginPath();
     c.moveTo(0, edgeY);
     for (let i = 0; i <= bjCount; i++) {
@@ -281,15 +288,18 @@ export function renderStick(
     else           { c.lineTo(W, H); c.lineTo(0, H); }
     c.closePath();
     c.fill();
-    c.strokeStyle = 'rgba(10,4,0,0.35)';
-    c.lineWidth = 1;
-    for (let i = 0; i < bjCount; i += 3) {
-      const x  = (i / bjCount) * W + Math.random() * (W / bjCount);
+    // Fewer bark texture lines
+    c.strokeStyle = 'rgba(20,10,2,0.3)';
+    c.lineWidth = 0.8;
+    const barkLineSpacing = 4;
+    for (let i = 0; i < bjCount; i += barkLineSpacing) {
+      const idx = Math.min(i, bjCount - 1);
+      const x  = (i / bjCount) * W + (geometry.barkJitter[idx] * 0.5);
       const y0 = edgeY;
-      const len = 2 + Math.abs(geometry.barkJitter[i]) * 3;
+      const len = 2 + Math.abs(geometry.barkJitter[idx]) * 2;
       c.beginPath();
       c.moveTo(x, y0);
-      c.lineTo(x + 1, y0 + dir * len);
+      c.lineTo(x + 0.5, y0 + dir * len);
       c.stroke();
     }
     c.restore();
@@ -299,30 +309,25 @@ export function renderStick(
   drawBarkBand(H - barkH, -1);           // bottom bark
 
   // ── End grain circles at left and right ends ────────────────────
-  // Small ellipses suggesting a cut end of a branch
+  // Subtle end grain (less prominent to reduce tube appearance)
   function drawEndGrain(cx: number): void {
-    const ry = H * 0.5;
-    const rx = W * 0.016;
-    for (let ring = 3; ring >= 0; ring--) {
-      const f   = ring / 3;
-      const col = `hsl(25,${40 + ring * 8}%,${12 + ring * 10}%)`;
+    const ry = H * 0.4;
+    const rx = W * 0.012;
+    for (let ring = 2; ring >= 0; ring--) {
+      const f   = ring / 2;
+      const col = `hsl(30,${35 + ring * 6}%,${18 + ring * 8}%)`;
       c.save();
       c.strokeStyle = col;
-      c.lineWidth   = 1.2 - ring * 0.2;
+      c.lineWidth   = 0.8;
+      c.globalAlpha = 0.6;
       c.beginPath();
-      c.ellipse(cx, H * 0.5, rx * (1 - f * 0.4), ry * (0.85 - f * 0.2), 0, 0, Math.PI * 2);
+      c.ellipse(cx, H * 0.5, rx * (1 - f * 0.3), ry * (0.80 - f * 0.15), 0, 0, Math.PI * 2);
       c.stroke();
       c.restore();
     }
-    c.save();
-    c.fillStyle = '#1a0802';
-    c.beginPath();
-    c.ellipse(cx, H * 0.5, rx * 0.15, ry * 0.08, 0, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
   }
-  drawEndGrain(W * 0.012);
-  drawEndGrain(W * 0.988);
+  drawEndGrain(W * 0.015);
+  drawEndGrain(W * 0.985);
 
   // ── Grain lines ─────────────────────────────────────────────────
   ctx.save();
@@ -340,6 +345,7 @@ export function renderStick(
   ctx.restore();
 
   // ── Notches — V-shaped cuts, identical on both halves ───────────
+  // Higher contrast, clearly visible
   ctx.save();
   for (const notch of geometry.notches) {
     const nx = notch.x * sx;
@@ -353,14 +359,15 @@ export function renderStick(
     ctx.lineTo(nx + half,   nd);
     ctx.lineTo(nx + nw,     0);
     ctx.closePath();
-    ctx.fillStyle = '#160800';
+    ctx.fillStyle = '#0a0400';  // darker fill for contrast
     ctx.fill();
-    // Left face highlight
-    ctx.strokeStyle = 'rgba(220,140,40,0.5)';
-    ctx.lineWidth   = 0.8;
+    // Left face highlight (brighter)
+    ctx.strokeStyle = 'rgba(240,160,60,0.7)';
+    ctx.lineWidth   = 1.2;
     ctx.beginPath(); ctx.moveTo(nx, 0); ctx.lineTo(nx + half, nd); ctx.stroke();
-    // Right face shadow
-    ctx.strokeStyle = 'rgba(10,4,0,0.6)';
+    // Right face shadow (deeper)
+    ctx.strokeStyle = 'rgba(5,2,0,0.9)';
+    ctx.lineWidth   = 1.2;
     ctx.beginPath(); ctx.moveTo(nx + half, nd); ctx.lineTo(nx + nw, 0); ctx.stroke();
 
     // Bottom notch: V opens upward
@@ -369,12 +376,13 @@ export function renderStick(
     ctx.lineTo(nx + half,   H - nd);
     ctx.lineTo(nx + nw,     H);
     ctx.closePath();
-    ctx.fillStyle = '#160800';
+    ctx.fillStyle = '#0a0400';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(220,140,40,0.5)';
-    ctx.lineWidth   = 0.8;
+    ctx.strokeStyle = 'rgba(240,160,60,0.7)';
+    ctx.lineWidth   = 1.2;
     ctx.beginPath(); ctx.moveTo(nx, H); ctx.lineTo(nx + half, H - nd); ctx.stroke();
-    ctx.strokeStyle = 'rgba(10,4,0,0.6)';
+    ctx.strokeStyle = 'rgba(5,2,0,0.9)';
+    ctx.lineWidth   = 1.2;
     ctx.beginPath(); ctx.moveTo(nx + half, H - nd); ctx.lineTo(nx + nw, H); ctx.stroke();
   }
   ctx.restore();
@@ -390,7 +398,7 @@ export function renderStick(
   // ── Split edge treatment ─────────────────────────────────────────
   if (role === 'full') {
     ctx.save();
-    ctx.strokeStyle = 'rgba(60,30,5,0.5)';
+    ctx.strokeStyle = 'rgba(80,40,10,0.5)';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
@@ -403,23 +411,35 @@ export function renderStick(
     ctx.setLineDash([]);
     ctx.restore();
   } else {
-    // Jagged exposed split edge — dark line + light splinter highlight
+    // Torn wood fiber appearance — multiple fine lines
     ctx.save();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(25,10,2,0.95)';
+    
+    // Main dark split line
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(30,12,2,0.95)';
     ctx.beginPath();
     ctx.moveTo(0, spY(0));
     for (let i = 0; i < segCount; i++) ctx.lineTo(i * segW, spY(i));
     ctx.lineTo(W, spY(segCount - 1));
     ctx.stroke();
 
-    ctx.lineWidth = 0.8;
-    ctx.strokeStyle = 'rgba(220,160,60,0.4)';
-    ctx.beginPath();
-    ctx.moveTo(0, spY(0) - 1);
-    for (let i = 0; i < segCount; i++) ctx.lineTo(i * segW, spY(i) - 1);
-    ctx.lineTo(W, spY(segCount - 1) - 1);
-    ctx.stroke();
+    // Wood fiber strands (multiple light/dark lines)
+    for (let pass = 0; pass < 3; pass++) {
+      const offset = pass - 1;  // -1, 0, 1
+      const alpha = pass === 1 ? 0.5 : 0.25;
+      ctx.lineWidth = 0.6;
+      ctx.strokeStyle = offset < 0 ? `rgba(240,180,80,${alpha})` : `rgba(15,6,0,${alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(0, spY(0) + offset);
+      for (let i = 0; i < segCount; i++) {
+        const y = spY(i) + offset;
+        // Add micro-jaggedness to simulate torn fibers
+        const fiberJag = (i % 2 === 0 ? 0.3 : -0.3) * offset;
+        ctx.lineTo(i * segW, y + fiberJag);
+      }
+      ctx.lineTo(W, spY(segCount - 1) + offset);
+      ctx.stroke();
+    }
 
     // Shadow gradient along the torn edge
     const isStock = role === 'stock';

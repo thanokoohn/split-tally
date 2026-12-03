@@ -742,6 +742,28 @@ function describeAgreement(half: TallyHalf): HTMLElement {
   return box;
 }
 
+function createNotchLegend(geometry: StickGeometry, amount: number, currency: string): HTMLElement {
+  const div = document.createElement('div');
+  
+  // Count notches by denomination
+  const counts: Record<number, number> = { 1000: 0, 100: 0, 20: 0, 1: 0 };
+  for (const notch of geometry.notches) {
+    counts[notch.denomination]++;
+  }
+  
+  // Build legend text showing only present denominations
+  const parts: string[] = [];
+  if (counts[1000] > 0) parts.push(`${counts[1000]} × 1000`);
+  if (counts[100] > 0) parts.push(`${counts[100]} × 100`);
+  if (counts[20] > 0) parts.push(`${counts[20]} × 20`);
+  if (counts[1] > 0) parts.push(`${counts[1]} × 1`);
+  
+  const legendText = parts.join('  +  ') + `  =  ${amount} ${currency}`;
+  div.textContent = legendText;
+  
+  return div;
+}
+
 async function renderVerifiedMatch(): Promise<void> {
   if (!stockHalf || !foilHalf) return;
 
@@ -754,7 +776,7 @@ async function renderVerifiedMatch(): Promise<void> {
   // Create canvas container for snap animation
   const canvasContainer = document.createElement('div');
   canvasContainer.style.position = 'relative';
-  canvasContainer.style.margin = '2rem auto';
+  canvasContainer.style.margin = '1.5rem auto 0';
   canvasContainer.style.maxWidth = '480px';
   canvasContainer.style.width = '100%';
 
@@ -810,6 +832,14 @@ async function renderVerifiedMatch(): Promise<void> {
       foilCanvas.style.transform = 'translateY(0)';
     });
   });
+
+  // Add notch legend explaining the amount
+  const legend = createNotchLegend(geometry, stockHalf.record.offer.amount, stockHalf.record.offer.currency);
+  legend.style.marginTop = '0.5rem';
+  legend.style.textAlign = 'center';
+  legend.style.fontSize = '0.9rem';
+  legend.style.color = '#a89070';
+  resultArea.appendChild(legend);
 
   // Add Seam Mode button after animation
   setTimeout(() => {
