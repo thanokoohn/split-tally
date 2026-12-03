@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "split-tally": {
+      "command": "npx",
+      "args": ["vite-node", "mcp/server.ts"],
+      "autoApprove": []
+    }
+  }
+}

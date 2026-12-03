@@ -94,3 +94,7 @@ Requirements use EARS (Easy Approach to Requirements Syntax).
 **REQ-27** While `prefers-reduced-motion: reduce` is set, the system shall show the final state immediately and run no animation.
 
 **REQ-28** The picture left after an effect shall be identical to the picture shown without effects. When the screen changes during an effect, the system shall cancel the effect without error and leave no timer or frame request behind.
+
+**REQ-29** The repository shall include a read-only MCP server (`mcp/server.ts`, stdio) with the tools `verify_halves`, `inspect_link` and `make_demo_pair`. The server shall reuse the app's decoding and 7-step match, hold no private keys beyond a single demo call, use no network and write no files.
+
+**REQ-30** The MCP server shall write only protocol messages to stdout, return memo and nicknames only as JSON string values, state that nicknames are not identities, and reject input over 4096 characters or malformed input with a tool error instead of throwing.

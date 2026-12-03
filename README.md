@@ -27,7 +27,7 @@ The story uses the app's real matching and signature code with throwaway in-memo
 4. **Match**: bring both halves together. Seven checks must pass.
 5. **Settle**: the creditor signs a repayment proposal, the debtor countersigns, and only when both signatures verify is the stick stamped **SETTLED**.
 
-The **Forge Lab** offers 14 ways to cheat and shows which check catches each one. After one online visit the app also opens without a network.
+**My sticks** lists the debts on this device as open or settled. The **Forge Lab** offers 14 ways to cheat and shows which check catches each one. After one online visit the app also opens without a network.
 
 ## How it works
 
@@ -50,6 +50,7 @@ Everything under [`.kiro/`](.kiro) is part of the project:
 
 - **Steering** (`.kiro/steering/`): product, structure and tech rules.
 - **Specs** (`.kiro/specs/`): requirements, design and tasks for version 1 and version 2. Not every planned task shipped.
+- **MCP** (`.kiro/settings/mcp.json`, `mcp/`): a small read-only server so an AI agent can check a tally stick (verify halves, inspect a link, make a demo pair). No private keys, no network.
 - **Hooks** (`.kiro/hooks/`): run the tests on save, and an encoding guard added after broken characters slipped into UI text.
 - **Kiro IDE and Kiro CLI**: features were implemented task by task, the later ones unattended from the command line with only file tools trusted.
 

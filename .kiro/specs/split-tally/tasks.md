@@ -117,3 +117,13 @@ Each task is independently testable. Complete them in order; run `npm test` afte
 - Top bar: "Sound on / off" button on the title row (REQ-26).
 - `prefers-reduced-motion` skips the animation (REQ-27). Effects cancel on route change or when their element leaves the page (REQ-28).
 - Tests (`tests/stick-fx.test.ts`, fake AudioContext): sounds scheduled only when unmuted and after a gesture; silent without AudioContext; reduced motion ends at once in the final state; leaving the screen mid-animation throws nothing and leaves no timer; the mute choice persists.
+
+---
+
+## T21 — Read-only MCP server (`mcp/`)
+
+- `mcp/server.ts` (run with `npx vite-node mcp/server.ts`): MCP over stdio, newline-delimited JSON-RPC 2.0. Stdout carries protocol messages only; logs go to stderr.
+- `mcp/protocol.ts`: pure `handleMessage(msg)` (plus `handleLine` for raw lines). Handles `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`; unknown method gives -32601, bad JSON gives -32700.
+- Tools, all read-only and reusing the app's decoding and 7-step match: `verify_halves { stock, foil }`, `inspect_link { link }`, `make_demo_pair { tamper? }`. No private keys, network or file writes. Memo and nicknames are returned only as JSON string values. Input over 4096 characters is a tool error.
+- `.kiro/settings/mcp.json` registers the server (`npx vite-node mcp/server.ts`, no env, empty `autoApprove`). `mcp/README.md` explains use.
+- Tests (`tests/mcp.test.ts`, through `handleMessage`): initialize, tools/list, demo pair verifies, tampered pair fails with a step number, inspect_link on an offer and a half, oversized and garbage input give tool errors, unknown method error.
