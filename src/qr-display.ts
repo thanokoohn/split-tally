@@ -3,10 +3,13 @@
  */
 
 import QRCode from 'qrcode';
+import { createShareControls } from './share-link';
 
 export interface QRDisplayOptions {
   title?: string;
   subtitle?: string;
+  /** Warning shown above the Share link / Copy link buttons. */
+  warning?: string;
   errorCorrectionLevel?: 'L' | 'M' | 'Q' | 'H';
 }
 
@@ -84,6 +87,9 @@ export async function showQRFullscreen(
   
   qrContainer.appendChild(canvas);
   overlay.appendChild(qrContainer);
+
+  // Share / copy exactly the data the QR encodes
+  overlay.appendChild(createShareControls(data, { warning: options.warning }));
   
   // Close button
   const closeBtn = document.createElement('button');

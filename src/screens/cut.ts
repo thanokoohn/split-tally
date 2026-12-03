@@ -6,13 +6,14 @@ import { generateKeypair, signOffer, generateSecret, sha256, exportRawPublicKey 
 import { encodeOffer } from '../encoding';
 import { storePendingOffer } from '../pending-offers';
 import { generateQRDataURL } from '../qr-display';
+import { createShareControls } from '../share-link';
 import type { TallyOffer } from '../record-v2';
 
 export async function renderCutScreen(root: HTMLElement): Promise<void> {
   root.innerHTML = `
     <div class="v2-container">
       <div class="hero">
-        <p>A debt record nobody can forge. No server. No account. Just two phones.</p>
+        <p>A debt record neither side can quietly change. No server. No account. Just two phones.</p>
         <p class="tagline">Inspired by the English tally sticks, 1100s-1834.</p>
       </div>
 
@@ -247,6 +248,8 @@ async function displayOfferQR(fullURL: string): Promise<void> {
   img.src = qrDataURL;
   img.style.cssText = 'max-width: 400px; width: 90%; background: white; padding: 20px;';
   overlay.appendChild(img);
+
+  overlay.appendChild(createShareControls(fullURL));
 
   const closeBtn = document.createElement('button');
   closeBtn.textContent = 'Close';

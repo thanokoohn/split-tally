@@ -9,6 +9,7 @@ import { encodeHalf, decodeHalf } from '../encoding';
 import { computeV2DrawingSeed } from '../draw-adapter';
 import { describeStickWithSeed, renderStick, type StickGeometry } from '../draw';
 import { showQRFullscreen } from '../qr-display';
+import { HALF_LINK_WARNING } from '../share-link';
 import { startScanning, scanFromImage } from '../scan';
 import { drawHalfPicture } from '../draw-half';
 
@@ -277,6 +278,7 @@ async function showMyHalfQR(): Promise<void> {
     await showQRFullscreen(url, {
       title: `My ${myHalf.role === 'stock' ? 'Stock' : 'Foil'} Half`,
       subtitle: 'Other person scans this to load your half',
+      warning: HALF_LINK_WARNING,
       errorCorrectionLevel: 'L',
     });
     qrOverlayOpen = false;

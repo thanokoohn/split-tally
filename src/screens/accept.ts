@@ -12,6 +12,7 @@ import {
   exportRawPublicKey,
 } from '../crypto-v2';
 import { generateQRDataURL } from '../qr-display';
+import { createShareControls, HALF_LINK_WARNING } from '../share-link';
 import type { TallyOffer, TallyAcceptanceData, TallyHalf } from '../record-v2';
 import { startScanning } from '../scan';
 import { openDB, STORE_DEBTOR_HALVES } from '../db';
@@ -356,6 +357,8 @@ async function displayAcceptanceQR(fullURL: string): Promise<void> {
   img.style.cssText = 'max-width: 400px; width: 90%; background: white; padding: 20px;';
   overlay.appendChild(img);
 
+  overlay.appendChild(createShareControls(fullURL));
+
   const closeBtn = document.createElement('button');
   closeBtn.textContent = 'Close';
   closeBtn.style.cssText = 'margin-top: 2rem; padding: 1rem 2rem; font-size: 16px;';
@@ -416,7 +419,7 @@ async function showAcceptanceComplete(root: HTMLElement, foilHalf: TallyHalf): P
   showQRBtn.addEventListener('click', async () => {
     const halfURL = `${location.origin}${location.pathname}#h=${await encodeHalf(foilHalf)}`;
     const qrDataURL = await generateQRDataURL(halfURL, { errorCorrectionLevel: 'L', size: 800 });
-    await displayQROverlay(qrDataURL, 'Your Foil Half');
+    await displayQROverlay(qrDataURL, 'Your Foil Half', halfURL);
   });
   btnContainer.appendChild(showQRBtn);
 
@@ -441,7 +444,7 @@ async function showAcceptanceComplete(root: HTMLElement, foilHalf: TallyHalf): P
   root.appendChild(container);
 }
 
-async function displayQROverlay(qrDataURL: string, title: string): Promise<void> {
+async function displayQROverlay(qrDataURL: string, title: string, shareUrl: string): Promise<void> {
   const overlay = document.createElement('div');
   overlay.style.cssText = `
     position: fixed;
@@ -466,6 +469,8 @@ async function displayQROverlay(qrDataURL: string, title: string): Promise<void>
   img.src = qrDataURL;
   img.style.cssText = 'max-width: 400px; width: 90%; background: white; padding: 20px;';
   overlay.appendChild(img);
+
+  overlay.appendChild(createShareControls(shareUrl, { warning: HALF_LINK_WARNING }));
 
   const closeBtn = document.createElement('button');
   closeBtn.textContent = 'Close';

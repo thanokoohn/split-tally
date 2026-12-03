@@ -10,6 +10,7 @@ import { startScanning } from '../scan';
 import type { TallyRecord, TallyHalf } from '../record-v2';
 import { openDB, STORE_STOCK_HALVES } from '../db';
 import { showQRFullscreen } from '../qr-display';
+import { HALF_LINK_WARNING } from '../share-link';
 import { drawHalfPicture } from '../draw-half';
 import { computeV2DrawingSeed } from '../draw-adapter';
 import { describeStickWithSeed, renderStick } from '../draw';
@@ -485,6 +486,7 @@ async function showStockHalfQR(): Promise<void> {
     await showQRFullscreen(url, {
       title: 'Your Stock Half',
       subtitle: 'Debtor scans this to load your half for matching',
+      warning: HALF_LINK_WARNING,
       errorCorrectionLevel: 'L',
     });
   } catch (err) {

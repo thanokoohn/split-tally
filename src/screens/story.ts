@@ -155,14 +155,14 @@ export async function renderStoryScreen(root: HTMLElement): Promise<void> {
   await renderCurrentScene(root);
 }
 
-async function renderCurrentScene(root: HTMLElement): Promise<void> {
+async function renderCurrentScene(root: HTMLElement, scrollTo: 'none' | 'scene' | 'top' = 'none'): Promise<void> {
   const era = ERAS.find(e => e.id === currentEra)!;
 
   root.innerHTML = '';
 
   // Full-width stage carries the era mood; the inner column holds the content
   const stage = document.createElement('div');
-  stage.style.cssText = `width: 100%; min-height: 100vh; background: ${eraBackground(era.id)};`;
+  stage.style.cssText = `width: 100%; min-height: 100vh; scroll-margin-top: ${SCROLL_MARGIN_TOP}; background: ${eraBackground(era.id)};`;
 
   const container = document.createElement('div');
   container.className = 'v2-container';
@@ -200,7 +200,7 @@ async function renderCurrentScene(root: HTMLElement): Promise<void> {
 
   // Progress
   const progress = document.createElement('div');
-  progress.style.cssText = 'text-align: center; margin: 0.75rem 0; color: #a89070; font-size: 0.9rem;';
+  progress.style.cssText = `text-align: center; margin: 0.75rem 0; color: #a89070; font-size: 0.9rem; scroll-margin-top: ${SCROLL_MARGIN_TOP};`;
   progress.textContent = `Then ${currentScene}/6`;
   container.appendChild(progress);
 
@@ -222,7 +222,7 @@ async function renderCurrentScene(root: HTMLElement): Promise<void> {
     backBtn.addEventListener('click', async () => {
       if (currentScene > 1) {
         currentScene = (currentScene - 1) as Scene;
-        await renderCurrentScene(root);
+        await renderCurrentScene(root, 'scene');
       }
     });
     nav.appendChild(backBtn);
@@ -236,7 +236,7 @@ async function renderCurrentScene(root: HTMLElement): Promise<void> {
     nextBtn.addEventListener('click', async () => {
       if (currentScene < 6) {
         currentScene = (currentScene + 1) as Scene;
-        await renderCurrentScene(root);
+        await renderCurrentScene(root, 'scene');
       }
     });
     nav.appendChild(nextBtn);
@@ -245,6 +245,24 @@ async function renderCurrentScene(root: HTMLElement): Promise<void> {
   container.appendChild(nav);
 
   root.appendChild(stage);
+
+  if (scrollTo === 'scene') progress.scrollIntoView?.();
+  else if (scrollTo === 'top') stage.scrollIntoView?.();
+}
+
+/** Space kept above a scrolled-to element so the top bar does not cover it. */
+const SCROLL_MARGIN_TOP = '6rem';
+
+/** Currency as shown in story text. The signed record keeps the singular "shilling". */
+function storyCurrency(era: EraData): string {
+  return era.id === 'past' ? 'shillings' : era.currency;
+}
+
+/** Era that follows the given one, or null after the last. */
+function nextEraOf(id: Era): { id: Era; label: string } | null {
+  if (id === 'past') return { id: 'today', label: 'Continue to Halloween today' };
+  if (id === 'today') return { id: 'someday', label: 'Continue to Halloween on Mars' };
+  return null;
 }
 
 async function renderScene(container: HTMLElement, era: EraData, root: HTMLElement): Promise<void> {
@@ -257,7 +275,7 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
   switch (currentScene) {
     case 1: { // Loan
       h2.textContent = 'The Loan';
-      p.textContent = `${era.creditor} lends ${era.debtor} ${era.amount} ${era.currency} for \u201c${era.memo}\u201d.`;
+      p.textContent = `${era.creditor} lends ${era.debtor} ${era.amount} ${storyCurrency(era)} for \u201c${era.memo}\u201d.`;
       container.appendChild(h2);
       container.appendChild(p);
       break;
@@ -297,7 +315,7 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
 
     case 4: { // Dispute
       h2.textContent = 'The Dispute';
-      p.textContent = `${era.debtor} claims they owe only ${era.disputedAmount} ${era.currency}. Here is what the app says about the altered pair:`;
+      p.textContent = `${era.debtor} claims they owe only ${era.disputedAmount} ${storyCurrency(era)}. Here is what the app says about the altered pair:`;
       container.appendChild(h2);
       container.appendChild(p);
 
@@ -320,6 +338,9 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
       resultBox.appendChild(resultText);
 
       container.appendChild(resultBox);
+
+      // The two halves of the altered pair, each drawn from its own record
+      container.appendChild(await makeMisalignedHalves(pair, era.material));
       break;
     }
 
@@ -344,14 +365,14 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
       const truthText = document.createElement('p');
       truthText.style.cssText = `margin: 0 0 0.5rem 0; font-weight: bold; color: ${truth.success ? '#4ade80' : '#f87171'};`;
       truthText.textContent = truth.success
-        ? `\u2713 The halves snap together (step ${truth.step}).`
+        ? `\u2713 The halves snap together. All 7 checks passed.`
         : `\u2717 Rejected at step ${truth.step}: ${truth.reason}`;
       truthBox.appendChild(truthText);
 
       if (truth.success) {
         const debtText = document.createElement('p');
         debtText.style.cssText = 'margin: 0; color: #e0e0e0;';
-        debtText.textContent = `${era.debtor} owes ${era.creditor} ${era.amount} ${era.currency}`;
+        debtText.textContent = `${era.debtor} owes ${era.creditor} ${era.amount} ${storyCurrency(era)}`;
         truthBox.appendChild(debtText);
       }
 
@@ -373,7 +394,7 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
 
       const legend = document.createElement('div');
       legend.style.cssText = 'text-align: center; color: #a89070; font-size: 0.9rem; margin-top: 0.5rem;';
-      legend.textContent = parts.join('  +  ') + `  =  ${era.amount} ${era.currency}`;
+      legend.textContent = parts.join('  +  ') + `  =  ${era.amount} ${storyCurrency(era)}`;
       container.appendChild(legend);
       break;
     }
@@ -457,6 +478,23 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
         container.appendChild(failBox);
       }
 
+      // Past and today lead on to the next era. The end card shows only after Mars.
+      const nextEra = nextEraOf(era.id);
+      if (nextEra) {
+        const continueBtn = document.createElement('button');
+        continueBtn.textContent = nextEra.label;
+        continueBtn.className = 'btn-primary';
+        continueBtn.style.cssText = 'width: 100%; margin-top: 1.5rem;';
+        continueBtn.addEventListener('click', async () => {
+          currentEra = nextEra.id;
+          currentScene = 1;
+          stickData = null;
+          await renderCurrentScene(root, 'top');
+        });
+        container.appendChild(continueBtn);
+        break;
+      }
+
       // End screen
       const endTitle = document.createElement('h3');
       endTitle.style.cssText = 'margin-top: 2rem; text-align: center; color: #f5c842;';
@@ -485,7 +523,7 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
         currentEra = 'past';
         currentScene = 1;
         stickData = null;
-        await renderCurrentScene(root);
+        await renderCurrentScene(root, 'top');
       });
       btnWrapper.appendChild(replayBtn);
 
@@ -493,6 +531,38 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
       break;
     }
   }
+}
+
+/**
+ * Draw the stock and foil of a pair, each from its own record, with the foil
+ * shifted sideways so the split edges visibly fail to meet.
+ */
+async function makeMisalignedHalves(
+  pair: { stock: TallyHalf; foil: TallyHalf },
+  material: Material
+): Promise<HTMLElement> {
+  const stockGeometry = describeStickWithSeed(
+    pair.stock.record.offer.amount,
+    await computeV2DrawingSeed(pair.stock.record)
+  );
+  const foilGeometry = describeStickWithSeed(
+    pair.foil.record.offer.amount,
+    await computeV2DrawingSeed(pair.foil.record)
+  );
+
+  const wrap = document.createElement('div');
+  wrap.setAttribute('data-misaligned-halves', 'true');
+  wrap.style.cssText = 'margin: 1.5rem 0; padding-right: 20px; overflow: hidden;';
+
+  const stockCanvas = makeStickCanvas(stockGeometry, 'stock', material);
+  stockCanvas.style.marginBottom = '12px';
+  wrap.appendChild(stockCanvas);
+
+  const foilCanvas = makeStickCanvas(foilGeometry, 'foil', material);
+  foilCanvas.style.transform = 'translateX(18px) rotate(1.2deg)';
+  wrap.appendChild(foilCanvas);
+
+  return wrap;
 }
 
 /** Create a 480x120 canvas with the stick drawn in the given material. */
