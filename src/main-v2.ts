@@ -6,6 +6,7 @@ import { renderCutScreen } from './screens/cut';
 import { renderAcceptScreen } from './screens/accept';
 import { renderCompleteScreen } from './screens/complete';
 import { renderMatchScreen } from './screens/match';
+import { renderSettleProposalScreen, renderSettleConfirmScreen } from './screens/settle';
 import { renderForgeScreen } from './screens/forge';
 import { renderStoryScreen } from './screens/story';
 import { THEME_CSS } from './theme';
@@ -124,6 +125,8 @@ function getRoute(): string {
   if (hash.startsWith('#o=')) return 'accept'; // Offer URL (T6)
   if (hash.startsWith('#a=')) return 'complete'; // Acceptance URL (T7)
   if (hash.startsWith('#h=')) return 'match'; // Half URL (T9)
+  if (hash.startsWith('#s=')) return 'settle-propose'; // Settlement proposal from the creditor
+  if (hash.startsWith('#c=')) return 'settle-confirm'; // Settlement confirmation from the debtor
   if (hash === '#match') return 'match'; // Match screen direct link
   if (hash === '#forge') return 'forge'; // Forge Lab (T10)
   if (hash === '#story') return 'story'; // Story mode (T16)
@@ -156,6 +159,14 @@ async function render() {
     case 'match':
       root.innerHTML = '';
       await renderMatchScreen(root);
+      break;
+    case 'settle-propose':
+      root.innerHTML = '';
+      await renderSettleProposalScreen(root);
+      break;
+    case 'settle-confirm':
+      root.innerHTML = '';
+      await renderSettleConfirmScreen(root);
       break;
     case 'forge':
       root.innerHTML = '';

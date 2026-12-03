@@ -12,6 +12,7 @@ import { showQRFullscreen } from '../qr-display';
 import { HALF_LINK_WARNING } from '../share-link';
 import { startScanning, scanFromImage } from '../scan';
 import { drawHalfPicture } from '../draw-half';
+import { appendSettleSection, addSettledStampIfSettled } from './settle';
 
 let stockHalf: TallyHalf | null = null;
 let foilHalf: TallyHalf | null = null;
@@ -694,6 +695,9 @@ async function handleVerify(): Promise<void> {
 
       // Render canvases and animate
       await renderVerifiedMatch();
+
+      // Creditor-only "Settle the debt" (or a clear message when this phone cannot sign)
+      await appendSettleSection(resultArea, stockHalf.record);
     } else {
       banner.style.background = '#4d1a1a';
       banner.style.color = '#f87171';
@@ -815,6 +819,8 @@ async function renderVerifiedMatch(): Promise<void> {
 
   wrapper.appendChild(stockCanvas);
   wrapper.appendChild(foilCanvas);
+  // SETTLED stamp over the joined stick, only when both settlement signatures verify
+  await addSettledStampIfSettled(wrapper, stockHalf.record);
   canvasContainer.appendChild(wrapper);
   resultArea.appendChild(canvasContainer);
 
