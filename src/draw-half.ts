@@ -9,6 +9,7 @@ import type { TallyHalf } from './record-v2';
 export interface DrawHalfOptions {
   showCaption?: boolean;
   captionColor?: string;
+  seamMode?: boolean;
 }
 
 /**

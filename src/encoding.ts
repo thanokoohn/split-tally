@@ -89,6 +89,11 @@ export { base64urlEncode, base64urlDecode };
 // ── Offer encoding ──
 
 export async function encodeOffer(offer: TallyOffer): Promise<string> {
+  // Safety check: amount must be integer in valid range for uint16
+  if (!Number.isInteger(offer.amount) || offer.amount < 0 || offer.amount > 65535) {
+    throw new Error(`Invalid offer amount: ${offer.amount} (must be integer 0-65535)`);
+  }
+
   const buf = new Uint8Array(2048);
   let offset = 0;
 

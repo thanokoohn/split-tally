@@ -21,26 +21,32 @@ export async function renderCutScreen(root: HTMLElement): Promise<void> {
         <div class="form-grid">
           <div class="field">
             <label for="f-amount">Amount (1-9999)</label>
-            <input type="number" id="f-amount" min="1" max="9999" placeholder="50" required>
+            <input type="number" id="f-amount" min="1" max="9999" value="50" required>
+            <div class="field-error" id="error-amount"></div>
           </div>
           <div class="field">
             <label for="f-currency">Currency (1-8 chars)</label>
-            <input type="text" id="f-currency" maxlength="8" placeholder="USD" required>
+            <input type="text" id="f-currency" maxlength="8" value="USD" required>
+            <div class="field-error" id="error-currency"></div>
           </div>
           <div class="field full-width">
             <label for="f-memo">Memo (1-80 chars)</label>
-            <input type="text" id="f-memo" maxlength="80" placeholder="Lunch split" required>
+            <input type="text" id="f-memo" maxlength="80" value="Lunch split" required>
+            <div class="field-error" id="error-memo"></div>
           </div>
           <div class="field">
             <label for="f-creditor">Creditor nickname (you)</label>
-            <input type="text" id="f-creditor" maxlength="30" placeholder="Alice" required>
+            <input type="text" id="f-creditor" maxlength="30" value="Alice" required>
+            <div class="field-error" id="error-creditor"></div>
           </div>
           <div class="field">
             <label for="f-debtor">Debtor nickname (them)</label>
-            <input type="text" id="f-debtor" maxlength="30" placeholder="Bob" required>
+            <input type="text" id="f-debtor" maxlength="30" value="Bob" required>
+            <div class="field-error" id="error-debtor"></div>
           </div>
         </div>
         <div class="btn-wrapper">
+          <button type="button" id="btn-demo" class="btn-secondary" style="margin-right: 1rem;">Fill demo values</button>
           <button type="submit" id="btn-cut" class="btn-primary">Cut the Stick</button>
         </div>
       </div>
@@ -50,9 +56,28 @@ export async function renderCutScreen(root: HTMLElement): Promise<void> {
   `;
 
   const btn = document.getElementById('btn-cut') as HTMLButtonElement;
+  const demoBtn = document.getElementById('btn-demo') as HTMLButtonElement;
+  
+  demoBtn.addEventListener('click', () => {
+    (document.getElementById('f-amount') as HTMLInputElement).value = '50';
+    (document.getElementById('f-currency') as HTMLInputElement).value = 'USD';
+    (document.getElementById('f-memo') as HTMLInputElement).value = 'Lunch split';
+    (document.getElementById('f-creditor') as HTMLInputElement).value = 'Alice';
+    (document.getElementById('f-debtor') as HTMLInputElement).value = 'Bob';
+    clearErrors();
+  });
   
   btn.addEventListener('click', async (e) => {
     e.preventDefault();
+    
+    clearErrors();
+    
+    // Validate first
+    const validation = validateForm();
+    if (!validation.valid) {
+      showError(validation.field, validation.message);
+      return;
+    }
     
     btn.disabled = true;
     btn.textContent = 'Generating...';
@@ -62,6 +87,72 @@ export async function renderCutScreen(root: HTMLElement): Promise<void> {
     btn.disabled = false;
     btn.textContent = 'Cut the Stick';
   });
+}
+
+function clearErrors(): void {
+  document.getElementById('error-amount')!.textContent = '';
+  document.getElementById('error-currency')!.textContent = '';
+  document.getElementById('error-memo')!.textContent = '';
+  document.getElementById('error-creditor')!.textContent = '';
+  document.getElementById('error-debtor')!.textContent = '';
+}
+
+function showError(field: string, message: string): void {
+  const errorEl = document.getElementById(`error-${field}`);
+  if (errorEl) {
+    errorEl.textContent = message;
+    errorEl.style.color = '#f87171';
+    errorEl.style.fontSize = '0.875rem';
+    errorEl.style.marginTop = '0.25rem';
+  }
+}
+
+function validateForm(): { valid: boolean; field: string; message: string } {
+  const amountInput = (document.getElementById('f-amount') as HTMLInputElement).value.trim();
+  const currency = (document.getElementById('f-currency') as HTMLInputElement).value.trim();
+  const memo = (document.getElementById('f-memo') as HTMLInputElement).value.trim();
+  const creditor = (document.getElementById('f-creditor') as HTMLInputElement).value.trim();
+  const debtor = (document.getElementById('f-debtor') as HTMLInputElement).value.trim();
+
+  // Amount validation
+  if (amountInput === '') {
+    return { valid: false, field: 'amount', message: 'Amount is required' };
+  }
+  
+  const amount = parseInt(amountInput);
+  if (isNaN(amount)) {
+    return { valid: false, field: 'amount', message: 'Amount must be a whole number' };
+  }
+  
+  if (!Number.isInteger(parseFloat(amountInput))) {
+    return { valid: false, field: 'amount', message: 'Amount must be a whole number (no decimals)' };
+  }
+  
+  if (amount < 1 || amount > 9999) {
+    return { valid: false, field: 'amount', message: 'Amount must be between 1 and 9999' };
+  }
+
+  // Currency validation
+  if (currency.length < 1 || currency.length > 8) {
+    return { valid: false, field: 'currency', message: 'Currency must be 1-8 characters' };
+  }
+
+  // Memo validation
+  if (memo.length < 1 || memo.length > 80) {
+    return { valid: false, field: 'memo', message: 'Memo must be 1-80 characters' };
+  }
+
+  // Creditor validation
+  if (creditor.length < 1 || creditor.length > 30) {
+    return { valid: false, field: 'creditor', message: 'Creditor nickname must be 1-30 characters' };
+  }
+
+  // Debtor validation
+  if (debtor.length < 1 || debtor.length > 30) {
+    return { valid: false, field: 'debtor', message: 'Debtor nickname must be 1-30 characters' };
+  }
+
+  return { valid: true, field: '', message: '' };
 }
 
 async function handleCutSubmit(): Promise<void> {

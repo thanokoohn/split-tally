@@ -10,6 +10,7 @@ import { computeV2DrawingSeed } from '../draw-adapter';
 import { describeStickWithSeed, renderStick, type StickGeometry } from '../draw';
 import { showQRFullscreen } from '../qr-display';
 import { startScanning } from '../scan';
+import { drawHalfPicture } from '../draw-half';
 
 let stockHalf: TallyHalf | null = null;
 let foilHalf: TallyHalf | null = null;
@@ -40,9 +41,27 @@ export async function renderMatchScreen(root: HTMLElement): Promise<void> {
         Loading...
       </div>
       
+      <div id="halves-visual" style="margin: 2rem 0;">
+        <div id="stock-canvas-container" style="margin-bottom: 1rem;">
+          <canvas id="stock-canvas" width="480" height="120" style="width: 100%; height: auto; border: 2px dashed #5a3a1a; border-radius: 4px; display: none;"></canvas>
+          <div id="stock-placeholder" style="width: 100%; height: 120px; border: 2px dashed #5a3a1a; border-radius: 4px; display: flex; align-items: center; justify-content: center; color: #888; font-size: 0.875rem;">
+            Scan the other phone's half (stock)
+          </div>
+        </div>
+        <div id="foil-canvas-container">
+          <canvas id="foil-canvas" width="480" height="120" style="width: 100%; height: auto; border: 2px dashed #5a3a1a; border-radius: 4px; display: none;"></canvas>
+          <div id="foil-placeholder" style="width: 100%; height: 120px; border: 2px dashed #5a3a1a; border-radius: 4px; display: flex; align-items: center; justify-content: center; color: #888; font-size: 0.875rem;">
+            Scan the other phone's half (foil)
+          </div>
+        </div>
+      </div>
+      
       <div id="my-half-section" style="margin: 2rem 0; display: none;">
         <button id="btn-show-my-half" class="btn-primary">
           Show My Half (QR)
+        </button>
+        <button id="btn-seam-mode" class="btn-secondary" style="margin-left: 0.5rem;">
+          Seam mode
         </button>
         <p style="color: #888; font-size: 0.9rem; margin-top: 0.5rem;">
           ⚠️ Anyone who scans this gets this half
@@ -77,23 +96,16 @@ export async function renderMatchScreen(root: HTMLElement): Promise<void> {
 
   // Register ALL click handlers SYNCHRONOUSLY before any await
   document.getElementById('btn-show-my-half')!.addEventListener('click', showMyHalfQR);
-  document.getElementById('btn-load-stock')!.addEventListener('click', () => {
-    const statusLine = document.getElementById('status-line');
-    if (statusLine && !stockHalf && !foilHalf && !myHalf) {
-      statusLine.textContent = 'Still loading, one moment...';
-      setTimeout(() => showLoadMenu('stock'), 100);
-    } else {
-      showLoadMenu('stock');
+  document.getElementById('btn-seam-mode')!.addEventListener('click', () => {
+    if (myHalf) {
+      enterSingleHalfSeamMode(myHalf);
     }
   });
+  document.getElementById('btn-load-stock')!.addEventListener('click', () => {
+    showLoadMenu('stock');
+  });
   document.getElementById('btn-load-foil')!.addEventListener('click', () => {
-    const statusLine = document.getElementById('status-line');
-    if (statusLine && !stockHalf && !foilHalf && !myHalf) {
-      statusLine.textContent = 'Still loading, one moment...';
-      setTimeout(() => showLoadMenu('foil'), 100);
-    } else {
-      showLoadMenu('foil');
-    }
+    showLoadMenu('foil');
   });
   document.getElementById('btn-verify')!.addEventListener('click', handleVerify);
 
@@ -172,35 +184,36 @@ async function autoLoadMyHalf(): Promise<void> {
       const foilStore = foilTx.objectStore(STORE_DEBTOR_HALVES);
       const foilRequest = foilStore.getAll();
       
-      await new Promise<void>(async (resolve, reject) => {
-        foilRequest.onsuccess = async () => {
-          const halves = foilRequest.result;
-          if (halves && halves.length > 0) {
-            // Build TallyHalf from stored data
-            const data = halves[halves.length - 1];
-            const { sha256: sha256Fn } = await import('../crypto-v2');
-            myHalf = {
-              record: {
-                offer: data.offer,
-                debtorPublicKey: data.debtorPublicKey,
-                foilHash: data.foilHash || await sha256Fn(data.foilSecret),
-                acceptanceSignature: data.acceptanceSignature,
-              },
-              role: 'foil',
-              secret: data.foilSecret,
-            };
-            foilHalf = myHalf;
-            
-            // Show "Show My Half" button
-            const myHalfSection = document.getElementById('my-half-section');
-            if (myHalfSection) {
-              myHalfSection.style.display = 'block';
-            }
-          }
-          resolve();
-        };
+      // Wait for IndexedDB request (plain promise, no async executor)
+      await new Promise<void>((resolve, reject) => {
+        foilRequest.onsuccess = () => resolve();
         foilRequest.onerror = () => reject(foilRequest.error);
       });
+
+      // Now do async work outside the Promise executor
+      const halves = foilRequest.result;
+      if (halves && halves.length > 0) {
+        // Build TallyHalf from stored data
+        const data = halves[halves.length - 1];
+        const { sha256: sha256Fn } = await import('../crypto-v2');
+        myHalf = {
+          record: {
+            offer: data.offer,
+            debtorPublicKey: data.debtorPublicKey,
+            foilHash: data.foilHash || await sha256Fn(data.foilSecret),
+            acceptanceSignature: data.acceptanceSignature,
+          },
+          role: 'foil',
+          secret: data.foilSecret,
+        };
+        foilHalf = myHalf;
+        
+        // Show "Show My Half" button
+        const myHalfSection = document.getElementById('my-half-section');
+        if (myHalfSection) {
+          myHalfSection.style.display = 'block';
+        }
+      }
     }
 
     // Compute fingerprints for loaded halves
@@ -452,33 +465,33 @@ async function loadFromDevice(role: 'stock' | 'foil'): Promise<void> {
       const store = tx.objectStore(STORE_DEBTOR_HALVES);
       const request = store.getAll();
       
-      await new Promise<void>(async (resolve, reject) => {
-        request.onsuccess = async () => {
-          const halves = request.result;
-          if (halves && halves.length > 0) {
-            // Build TallyHalf from stored data
-            const data = halves[halves.length - 1];
-            const { sha256: sha256Fn } = await import('../crypto-v2');
-            foilHalf = {
-              record: {
-                offer: data.offer,
-                debtorPublicKey: data.debtorPublicKey,
-                foilHash: data.foilHash || await sha256Fn(data.foilSecret),
-                acceptanceSignature: data.acceptanceSignature,
-              },
-              role: 'foil',
-              secret: data.foilSecret,
-            };
-            foilFingerprint = await computeFingerprint(foilHalf);
-            updateUI();
-            resolve();
-          } else {
-            alert('No foil half stored on this device');
-            resolve();
-          }
-        };
+      // Wait for IndexedDB request (plain promise, no async executor)
+      await new Promise<void>((resolve, reject) => {
+        request.onsuccess = () => resolve();
         request.onerror = () => reject(request.error);
       });
+
+      // Now do async work outside the Promise executor
+      const halves = request.result;
+      if (halves && halves.length > 0) {
+        // Build TallyHalf from stored data
+        const data = halves[halves.length - 1];
+        const { sha256: sha256Fn } = await import('../crypto-v2');
+        foilHalf = {
+          record: {
+            offer: data.offer,
+            debtorPublicKey: data.debtorPublicKey,
+            foilHash: data.foilHash || await sha256Fn(data.foilSecret),
+            acceptanceSignature: data.acceptanceSignature,
+          },
+          role: 'foil',
+          secret: data.foilSecret,
+        };
+        foilFingerprint = await computeFingerprint(foilHalf);
+        updateUI();
+      } else {
+        alert('No foil half stored on this device');
+      }
     }
   } catch (err) {
     alert(`Error loading from device: ${err instanceof Error ? err.message : 'Unknown error'}`);
@@ -489,25 +502,53 @@ function updateUI(): void {
   const stockStatus = document.getElementById('stock-status');
   const foilStatus = document.getElementById('foil-status');
   const verifyBtn = document.getElementById('btn-verify') as HTMLButtonElement;
+  const stockCanvas = document.getElementById('stock-canvas') as HTMLCanvasElement;
+  const stockPlaceholder = document.getElementById('stock-placeholder');
+  const foilCanvas = document.getElementById('foil-canvas') as HTMLCanvasElement;
+  const foilPlaceholder = document.getElementById('foil-placeholder');
 
-  if (stockStatus) {
-    if (stockHalf) {
+  // Update stock canvas/placeholder
+  if (stockHalf) {
+    if (stockCanvas && stockPlaceholder) {
+      drawHalfPicture(stockHalf, stockCanvas);
+      stockCanvas.style.display = 'block';
+      stockPlaceholder.style.display = 'none';
+    }
+    if (stockStatus) {
       const amount = stockHalf.record.offer.amount;
       const memo = stockHalf.record.offer.memo;
       const fp = stockFingerprint || '?';
       stockStatus.textContent = `Stock: Loaded (${amount} ${stockHalf.record.offer.currency} - ${memo}) [${fp}]`;
-    } else {
+    }
+  } else {
+    if (stockCanvas && stockPlaceholder) {
+      stockCanvas.style.display = 'none';
+      stockPlaceholder.style.display = 'flex';
+    }
+    if (stockStatus) {
       stockStatus.textContent = 'Stock: Not loaded';
     }
   }
 
-  if (foilStatus) {
-    if (foilHalf) {
+  // Update foil canvas/placeholder
+  if (foilHalf) {
+    if (foilCanvas && foilPlaceholder) {
+      drawHalfPicture(foilHalf, foilCanvas);
+      foilCanvas.style.display = 'block';
+      foilPlaceholder.style.display = 'none';
+    }
+    if (foilStatus) {
       const amount = foilHalf.record.offer.amount;
       const memo = foilHalf.record.offer.memo;
       const fp = foilFingerprint || '?';
       foilStatus.textContent = `Foil: Loaded (${amount} ${foilHalf.record.offer.currency} - ${memo}) [${fp}]`;
-    } else {
+    }
+  } else {
+    if (foilCanvas && foilPlaceholder) {
+      foilCanvas.style.display = 'none';
+      foilPlaceholder.style.display = 'flex';
+    }
+    if (foilStatus) {
       foilStatus.textContent = 'Foil: Not loaded';
     }
   }
@@ -784,6 +825,28 @@ function enterSeamMode(geometry: StickGeometry): void {
 
   overlay.addEventListener('click', exitSeamMode);
   document.addEventListener('keydown', handleKeyDown);
+
+  document.body.appendChild(overlay);
+}
+
+
+
+function enterSingleHalfSeamMode(half: TallyHalf): void {
+  const overlay = document.createElement('div');
+  overlay.style.cssText = `position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #3a2a1a; display: flex; align-items: center; justify-content: center; z-index: 10000;`;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 480;
+  canvas.height = 120;
+  canvas.style.cssText = 'width: 100%; height: auto; max-width: 100vw;';
+  
+  drawHalfPicture(half, canvas, { seamMode: true });
+  
+  overlay.appendChild(canvas);
+
+  overlay.addEventListener('click', () => {
+    document.body.removeChild(overlay);
+  });
 
   document.body.appendChild(overlay);
 }

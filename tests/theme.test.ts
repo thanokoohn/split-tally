@@ -67,14 +67,14 @@ describe('Topbar persists across routes', () => {
     expect(THEME_CSS).toContain('#topbar');
   });
 
-  it('cut form has placeholders', () => {
+  it('cut form has demo button and validation', () => {
     const cutPath = join(__dirname, '../src/screens/cut.ts');
     const content = readFileSync(cutPath, 'utf8');
-    expect(content).toContain('placeholder="50"');
-    expect(content).toContain('placeholder="USD"');
-    expect(content).toContain('placeholder="Lunch split"');
-    expect(content).toContain('placeholder="Alice"');
-    expect(content).toContain('placeholder="Bob"');
+    expect(content).toContain('btn-demo');
+    expect(content).toContain('Fill demo values');
+    expect(content).toContain('validateForm');
+    expect(content).toContain('error-amount');
+    expect(content).toContain('value="50"');
   });
 });
 

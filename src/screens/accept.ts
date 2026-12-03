@@ -12,9 +12,10 @@ import {
   exportRawPublicKey,
 } from '../crypto-v2';
 import { generateQRDataURL } from '../qr-display';
-import type { TallyOffer, TallyAcceptanceData } from '../record-v2';
+import type { TallyOffer, TallyAcceptanceData, TallyHalf } from '../record-v2';
 import { startScanning } from '../scan';
 import { openDB, STORE_DEBTOR_HALVES } from '../db';
+import { drawHalfPicture } from '../draw-half';
 
 let currentOffer: TallyOffer | null = null;
 let currentRecordId: string | null = null;
@@ -265,6 +266,18 @@ async function handleAccept(root: HTMLElement): Promise<void> {
     // Store foil half in IndexedDB (for later retrieval)
     await storeDebtorHalf(currentRecordId, foilSecret, currentOffer, debtorPublicKey, acceptance.acceptanceSignature);
 
+    // Build TallyHalf for rendering
+    const foilHalf = {
+      record: {
+        offer: currentOffer,
+        debtorPublicKey,
+        foilHash,
+        acceptanceSignature: acceptance.acceptanceSignature,
+      },
+      role: 'foil' as const,
+      secret: foilSecret,
+    };
+
     // Encode acceptance
     const acceptanceEncoded = await encodeAcceptanceFromData(acceptance);
 
@@ -274,8 +287,8 @@ async function handleAccept(root: HTMLElement): Promise<void> {
     // Display fullscreen QR
     await displayAcceptanceQR(fullURL);
 
-    // After QR dismissed, show success message
-    showAcceptanceComplete(root);
+    // After QR dismissed, show foil half picture and options
+    await showAcceptanceComplete(root, foilHalf, acceptanceEncoded);
   } catch (err) {
     // Re-enable button on error
     if (acceptBtn) {
@@ -365,7 +378,7 @@ async function displayAcceptanceQR(fullURL: string): Promise<void> {
   });
 }
 
-function showAcceptanceComplete(root: HTMLElement): void {
+async function showAcceptanceComplete(root: HTMLElement, foilHalf: TallyHalf, acceptanceEncoded: string): Promise<void> {
   root.innerHTML = '';
 
   const container = document.createElement('div');
@@ -376,46 +389,136 @@ function showAcceptanceComplete(root: HTMLElement): void {
   container.appendChild(heading);
 
   const message = document.createElement('p');
-  message.textContent = 'You\'ve signed the acceptance. The creditor will scan your QR code to complete the stick.';
+  message.textContent = 'Your half is saved on this phone.';
+  message.style.cssText = 'font-size: 1.1rem; margin: 1rem 0;';
   container.appendChild(message);
 
-  const banner = document.createElement('div');
-  banner.className = 'banner ok';
-  banner.textContent = 'Your foil half is stored securely on this device.';
-  container.appendChild(banner);
+  // Draw foil half canvas
+  const canvas = document.createElement('canvas');
+  canvas.width = 480;
+  canvas.height = 120;
+  canvas.style.cssText = 'width: 100%; height: auto; margin: 1rem 0; border: 1px solid #5a3a1a; border-radius: 4px;';
+  await drawHalfPicture(foilHalf, canvas);
+  container.appendChild(canvas);
 
-  const homeLink = document.createElement('a');
-  homeLink.href = '#';
-  homeLink.style.cssText = 'display: block; margin-top: 2rem; color: var(--candle2);';
-  homeLink.textContent = '← Back to home';
-  container.appendChild(homeLink);
+  const caption = document.createElement('p');
+  caption.textContent = 'Your foil half (debtor)';
+  caption.style.cssText = 'text-align: center; color: #a89070; font-size: 0.875rem; margin-top: 0.5rem;';
+  container.appendChild(caption);
+
+  // Buttons
+  const btnContainer = document.createElement('div');
+  btnContainer.style.cssText = 'display: flex; flex-direction: column; gap: 0.75rem; margin-top: 2rem;';
+
+  const showQRBtn = document.createElement('button');
+  showQRBtn.className = 'btn-primary';
+  showQRBtn.textContent = 'Show My Half (QR)';
+  showQRBtn.addEventListener('click', async () => {
+    const halfURL = `${location.origin}${location.pathname}#h=${acceptanceEncoded}`;
+    const qrDataURL = await generateQRDataURL(halfURL);
+    await displayQROverlay(qrDataURL, 'Your Foil Half');
+  });
+  btnContainer.appendChild(showQRBtn);
+
+  const matchBtn = document.createElement('button');
+  matchBtn.className = 'btn-primary';
+  matchBtn.textContent = 'Go to Match';
+  matchBtn.addEventListener('click', () => {
+    location.hash = '#match';
+  });
+  btnContainer.appendChild(matchBtn);
+
+  const seamBtn = document.createElement('button');
+  seamBtn.className = 'btn-secondary';
+  seamBtn.textContent = 'Seam mode';
+  seamBtn.addEventListener('click', () => {
+    enterSingleHalfSeamMode(foilHalf);
+  });
+  btnContainer.appendChild(seamBtn);
+
+  container.appendChild(btnContainer);
 
   root.appendChild(container);
 }
 
+async function displayQROverlay(qrDataURL: string, title: string): Promise<void> {
+  const overlay = document.createElement('div');
+  overlay.style.cssText = `
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.95);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 10000;
+  `;
+
+  const titleEl = document.createElement('div');
+  titleEl.textContent = title;
+  titleEl.style.cssText = 'color: white; font-size: 24px; margin-bottom: 2rem;';
+  overlay.appendChild(titleEl);
+
+  const img = document.createElement('img');
+  img.src = qrDataURL;
+  img.style.cssText = 'max-width: 400px; width: 90%; background: white; padding: 20px;';
+  overlay.appendChild(img);
+
+  const closeBtn = document.createElement('button');
+  closeBtn.textContent = 'Close';
+  closeBtn.style.cssText = 'margin-top: 2rem; padding: 1rem 2rem; font-size: 16px;';
+  overlay.appendChild(closeBtn);
+
+  document.body.appendChild(overlay);
+
+  await new Promise<void>((resolve) => {
+    closeBtn.addEventListener('click', () => {
+      document.body.removeChild(overlay);
+      resolve();
+    });
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) {
+        document.body.removeChild(overlay);
+        resolve();
+      }
+    });
+  });
+}
+
+
+function enterSingleHalfSeamMode(half: TallyHalf): void {
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #3a2a1a; display: flex; align-items: center; justify-content: center; z-index: 10000;';
+  const canvas = document.createElement('canvas');
+  canvas.width = 480;
+  canvas.height = 120;
+  canvas.style.cssText = 'width: 100%; height: auto; max-width: 100vw;';
+  drawHalfPicture(half, canvas, { seamMode: true });
+  overlay.appendChild(canvas);
+  overlay.addEventListener('click', () => { document.body.removeChild(overlay); });
+  document.body.appendChild(overlay);
+}
+
+
 function showError(root: HTMLElement, message: string): void {
   root.innerHTML = '';
-
   const container = document.createElement('div');
   container.style.cssText = 'max-width: 600px; margin: 2rem auto; padding: 1rem;';
-
   const heading = document.createElement('h1');
   heading.textContent = 'Error';
   container.appendChild(heading);
-
   const banner = document.createElement('div');
   banner.className = 'banner fail';
   banner.textContent = message;
   container.appendChild(banner);
-
   const backBtn = document.createElement('button');
   backBtn.className = 'btn-secondary';
   backBtn.style.marginTop = '2rem';
   backBtn.textContent = 'Try Again';
-  backBtn.addEventListener('click', () => {
-    showScanPrompt(root);
-  });
+  backBtn.addEventListener('click', () => { showScanPrompt(root); });
   container.appendChild(backBtn);
-
   root.appendChild(container);
 }
