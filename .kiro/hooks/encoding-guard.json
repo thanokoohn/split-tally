@@ -1,0 +1,15 @@
+{
+  "hooks": [
+    {
+      "name": "Encoding guard on source save",
+      "event": "file_save",
+      "filters": {
+        "path_pattern": "^((src|public|tests)/.*\\.(ts|js|html|json|webmanifest|svg)|index\\.html)$"
+      },
+      "action": {
+        "type": "command",
+        "command": "npx vitest run tests/encoding-guard.test.ts"
+      }
+    }
+  ]
+}
