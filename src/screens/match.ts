@@ -255,6 +255,7 @@ async function showMyHalfQR(): Promise<void> {
     await showQRFullscreen(url, {
       title: `My ${myHalf.role === 'stock' ? 'Stock' : 'Foil'} Half`,
       subtitle: 'Other person scans this to load your half',
+      errorCorrectionLevel: 'L',
     });
     qrOverlayOpen = false;
   } catch (err) {
@@ -441,7 +442,7 @@ async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
       stop();
       return;
     }
-    status.textContent = 'Scanning... hold steady, about 20 cm away';
+    status.textContent = `Scanning (camera ${video.videoWidth}x${video.videoHeight})... fill most of the picture with the QR`;
 
     const { data } = await result;
     if (closed) return;

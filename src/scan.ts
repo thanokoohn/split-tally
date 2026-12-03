@@ -22,91 +22,84 @@ export function hasBarcodeDetector(): boolean {
 }
 
 /**
- * Scan QR code from video stream using BarcodeDetector API
+ * Read QR codes from the live video. Dense QRs (a tally half is about 600
+ * characters) need two readers: the native BarcodeDetector when it works, and
+ * jsQR on the full frame and on an enlarged centre square.
  */
-async function scanWithBarcodeDetector(
+async function scanVideo(
   video: HTMLVideoElement,
-  options: ScanOptions = {}
+  options: ScanOptions,
+  isStopped: () => boolean
 ): Promise<ScanResult> {
-  // TypeScript doesn't have BarcodeDetector types yet, but it's standard in modern browsers
-  interface BarcodeDetector {
+  interface Detector {
     detect(image: ImageBitmapSource): Promise<Array<{ rawValue: string }>>;
   }
-  
-  const BarcodeDetectorClass = (window as unknown as { BarcodeDetector: new (options: { formats: string[] }) => BarcodeDetector }).BarcodeDetector;
-  const detector = new BarcodeDetectorClass({ formats: ['qr_code'] });
-  
-  return new Promise((resolve) => {
-    let stopped = false;
-    
-    const scan = async () => {
-      if (stopped) return;
-      
-      try {
-        const barcodes = await detector.detect(video);
-        if (barcodes.length > 0) {
-          stopped = true;
-          resolve({ data: barcodes[0].rawValue });
-          return;
-        }
-      } catch (error) {
-        if (options.onError) {
-          options.onError(error as Error);
-        }
-      }
-      
-      requestAnimationFrame(scan);
-    };
-    
-    scan();
-  });
-}
 
-/**
- * Scan QR code from video stream using jsQR fallback
- */
-async function scanWithJsQR(
-  video: HTMLVideoElement,
-  options: ScanOptions = {}
-): Promise<ScanResult> {
+  let detector: Detector | null = null;
+  if (hasBarcodeDetector()) {
+    try {
+      const Cls = (window as unknown as { BarcodeDetector: new (o: { formats: string[] }) => Detector }).BarcodeDetector;
+      detector = new Cls({ formats: ['qr_code'] });
+    } catch {
+      detector = null;
+    }
+  }
+
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  
-  if (!ctx) {
+  if (!ctx && !detector) {
     throw new Error('Failed to get canvas context');
   }
-  
+
+  const readWithJsQR = (sx: number, sy: number, sw: number, sh: number): string | null => {
+    if (!ctx) return null;
+    const scale = Math.min(1, 1200 / Math.max(sw, sh));
+    canvas.width = Math.round(sw * scale);
+    canvas.height = Math.round(sh * scale);
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    options.onFrame?.(canvas);
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(image.data, image.width, image.height, { inversionAttempts: 'dontInvert' });
+    return code ? code.data : null;
+  };
+
   return new Promise((resolve) => {
-    let stopped = false;
-    
-    const scan = () => {
-      if (stopped) return;
-      
-      if (video.readyState === video.HAVE_ENOUGH_DATA) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        
-        if (options.onFrame) {
-          options.onFrame(canvas);
+    let frame = 0;
+    const scan = async () => {
+      if (isStopped()) return;
+      let found: string | null = null;
+      try {
+        if (video.readyState >= 2 && video.videoWidth > 0) {
+          if (detector) {
+            try {
+              const codes = await detector.detect(video);
+              if (codes.length > 0) found = codes[0].rawValue;
+            } catch {
+              detector = null; // listed but unusable on this device
+            }
+          }
+          if (!found) {
+            const w = video.videoWidth;
+            const h = video.videoHeight;
+            if (frame % 2 === 0) {
+              found = readWithJsQR(0, 0, w, h);
+            } else {
+              const side = Math.round(Math.min(w, h) * 0.75);
+              found = readWithJsQR(Math.round((w - side) / 2), Math.round((h - side) / 2), side, side);
+            }
+            frame++;
+          }
         }
-        
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const code = jsQR(imageData.data, imageData.width, imageData.height, {
-          inversionAttempts: 'dontInvert',
-        });
-        
-        if (code) {
-          stopped = true;
-          resolve({ data: code.data });
-          return;
-        }
+      } catch (error) {
+        options.onError?.(error as Error);
       }
-      
-      requestAnimationFrame(scan);
+      if (found) {
+        resolve({ data: found });
+        return;
+      }
+      requestAnimationFrame(() => void scan());
     };
-    
-    scan();
+    void scan();
   });
 }
 
@@ -124,7 +117,8 @@ export async function startScanning(
   
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment' }, // Prefer rear camera on mobile
+      // Rear camera at high resolution: the default 640x480 is too coarse for dense QRs
+      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
       audio: false,
     });
     
@@ -132,13 +126,15 @@ export async function startScanning(
     video.setAttribute('playsinline', 'true'); // Required for iOS
     await video.play();
     
-    const scanMethod = hasBarcodeDetector() 
-      ? scanWithBarcodeDetector 
-      : scanWithJsQR;
+    // Ask for continuous focus where the camera supports it
+    const track = stream.getVideoTracks?.()[0];
+    track?.applyConstraints?.({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {});
     
-    const result = scanMethod(video, options);
+    let stopped = false;
+    const result = scanVideo(video, options, () => stopped);
     
     const stop = () => {
+      stopped = true;
       stream.getTracks().forEach(track => track.stop());
       video.srcObject = null;
     };

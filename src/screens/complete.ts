@@ -485,6 +485,7 @@ async function showStockHalfQR(): Promise<void> {
     await showQRFullscreen(url, {
       title: 'Your Stock Half',
       subtitle: 'Debtor scans this to load your half for matching',
+      errorCorrectionLevel: 'L',
     });
   } catch (err) {
     alert(`Error generating QR: ${err instanceof Error ? err.message : 'Unknown error'}`);

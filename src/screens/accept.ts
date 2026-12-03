@@ -415,7 +415,7 @@ async function showAcceptanceComplete(root: HTMLElement, foilHalf: TallyHalf): P
   showQRBtn.textContent = 'Show My Half (QR)';
   showQRBtn.addEventListener('click', async () => {
     const halfURL = `${location.origin}${location.pathname}#h=${await encodeHalf(foilHalf)}`;
-    const qrDataURL = await generateQRDataURL(halfURL);
+    const qrDataURL = await generateQRDataURL(halfURL, { errorCorrectionLevel: 'L', size: 800 });
     await displayQROverlay(qrDataURL, 'Your Foil Half');
   });
   btnContainer.appendChild(showQRBtn);
