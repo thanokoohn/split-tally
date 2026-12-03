@@ -14,6 +14,7 @@ import { HALF_LINK_WARNING } from '../share-link';
 import { drawHalfPicture } from '../draw-half';
 import { computeV2DrawingSeed } from '../draw-adapter';
 import { describeStickWithSeed, renderStick } from '../draw';
+import { animateSplit } from '../stick-fx';
 
 let currentStockHalf: TallyHalf | null = null;
 
@@ -244,7 +245,8 @@ async function loadAcceptanceFromURL(root: HTMLElement, acceptanceEncoded: strin
     await storeStockHalf(pending.recordId, stockHalf);
 
     // Show crack animation
-    await showCrackAnimation(root, stockHalf);
+    const stillHere = await showCrackAnimation(root, stockHalf);
+    if (!stillHere) return;
 
     // Show completion message
     await showCompletionMessage(root, stockHalf);
@@ -291,7 +293,7 @@ async function storeStockHalf(recordId: string, stockHalf: TallyHalf): Promise<v
   });
 }
 
-async function showCrackAnimation(root: HTMLElement, stockHalf: TallyHalf): Promise<void> {
+async function showCrackAnimation(root: HTMLElement, stockHalf: TallyHalf): Promise<boolean> {
   root.innerHTML = '';
   
   const container = document.createElement('div');
@@ -299,50 +301,43 @@ async function showCrackAnimation(root: HTMLElement, stockHalf: TallyHalf): Prom
   container.style.textAlign = 'center';
 
   const heading = document.createElement('h2');
-  heading.textContent = '🪓 Splitting...';
+  heading.textContent = '\uD83E\uDE93 Splitting...';
   heading.style.cssText = 'font-size: 2rem; margin: 2rem 0;';
   container.appendChild(heading);
 
-  // Create canvas for the full stick
-  const canvas = document.createElement('canvas');
-  canvas.width = 480;
-  canvas.height = 120;
-  canvas.style.cssText = 'max-width: 100%; display: block; margin: 0 auto;';
-  canvas.id = 'crack-canvas';
-  container.appendChild(canvas);
+  // The stick as its two halves, stacked. The crack animation starts them joined.
+  const stage = document.createElement('div');
+  stage.style.cssText = 'display: flex; flex-direction: column; gap: 16px; max-width: 480px; margin: 0 auto;';
+  container.appendChild(stage);
+
+  const makeHalfCanvas = (): HTMLCanvasElement => {
+    const c = document.createElement('canvas');
+    c.width = 480;
+    c.height = 120;
+    c.style.cssText = 'width: 100%; height: auto; display: block;';
+    return c;
+  };
+  const stockCanvas = makeHalfCanvas();
+  stockCanvas.id = 'crack-canvas';
+  const foilCanvas = makeHalfCanvas();
+  stage.appendChild(stockCanvas);
+  stage.appendChild(foilCanvas);
 
   root.appendChild(container);
 
-  // Draw the full stick
   const seed = await computeV2DrawingSeed(stockHalf.record);
   const geometry = describeStickWithSeed(stockHalf.record.offer.amount, seed);
-  renderStick(canvas, geometry, 'stock');
+  renderStick(stockCanvas, geometry, 'stock');
+  renderStick(foilCanvas, geometry, 'foil');
 
-  // Animate blade sweep across the stick
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    let x = 0;
-    const animate = () => {
-      if (x >= canvas.width) return;
-      
-      // Draw blade
-      ctx.fillStyle = '#1a1a1a';
-      ctx.shadowColor = '#000';
-      ctx.shadowBlur = 10;
-      ctx.fillRect(x, 0, 4, canvas.height);
-      ctx.shadowBlur = 0;
-      
-      x += 15;
-      
-      if (x < canvas.width) {
-        requestAnimationFrame(animate);
-      }
-    };
-    animate();
-  }
+  // Crack, then the halves move apart (about 900 ms)
+  const fx = animateSplit({ container: stage, stock: stockCanvas, foil: foilCanvas, geometry });
 
-  // Wait for animation
-  await new Promise(resolve => setTimeout(resolve, 2000));
+  // Keep the picture on screen a little longer than the animation
+  await Promise.all([fx.done, new Promise<void>(resolve => setTimeout(resolve, 1500))]);
+
+  // False when the person left this screen meanwhile
+  return root.contains(container);
 }
 
 async function showCompletionMessage(root: HTMLElement, stockHalf: TallyHalf): Promise<void> {

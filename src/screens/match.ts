@@ -13,6 +13,7 @@ import { HALF_LINK_WARNING } from '../share-link';
 import { startScanning, scanFromImage } from '../scan';
 import { drawHalfPicture } from '../draw-half';
 import { appendSettleSection, addSettledStampIfSettled } from './settle';
+import { animateJoin, animateStamp } from '../stick-fx';
 import { takeMatchSelection, type MatchSelection } from '../match-selection';
 import { findLocalHalf } from '../settlement-store';
 
@@ -831,8 +832,7 @@ async function renderVerifiedMatch(): Promise<void> {
   stockCanvas.style.position = 'absolute';
   stockCanvas.style.top = '0';
   stockCanvas.style.left = '0';
-  stockCanvas.style.transform = 'translateY(-130px)'; // Start above
-  stockCanvas.style.transition = 'transform 0.6s ease-out';
+  stockCanvas.style.transform = 'translateY(0)';
   renderStick(stockCanvas, geometry, 'stock');
 
   // Foil canvas (bottom)
@@ -845,8 +845,7 @@ async function renderVerifiedMatch(): Promise<void> {
   foilCanvas.style.position = 'absolute';
   foilCanvas.style.top = '0';
   foilCanvas.style.left = '0';
-  foilCanvas.style.transform = 'translateY(130px)'; // Start below
-  foilCanvas.style.transition = 'transform 0.6s ease-out';
+  foilCanvas.style.transform = 'translateY(0)';
   renderStick(foilCanvas, geometry, 'foil');
 
   // Wrapper to hold both canvases
@@ -858,23 +857,19 @@ async function renderVerifiedMatch(): Promise<void> {
   wrapper.appendChild(stockCanvas);
   wrapper.appendChild(foilCanvas);
   // SETTLED stamp over the joined stick, only when both settlement signatures verify
-  await addSettledStampIfSettled(wrapper, stockHalf.record);
+  const stamp = await addSettledStampIfSettled(wrapper, stockHalf.record);
+  if (stamp) stamp.style.opacity = '0'; // shown by the slam after the halves join
   canvasContainer.appendChild(wrapper);
   resultArea.appendChild(canvasContainer);
 
-  // Play snap sound if it exists
-  const snapAudio = document.querySelector('audio#snap-sound') as HTMLAudioElement | null;
-  if (snapAudio) {
-    snapAudio.play().catch(() => {/* Ignore audio errors */});
-  }
-
-  // Trigger snap animation
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      stockCanvas.style.transform = 'translateY(0)';
-      foilCanvas.style.transform = 'translateY(0)';
+  // The halves slide together and flash (sound included)
+  const join = animateJoin({ container: wrapper, stock: stockCanvas, foil: foilCanvas, geometry }, { outcome: 'verified' });
+  if (stamp) {
+    void join.done.then(() => {
+      stamp.style.opacity = '';
+      if (!join.cancelled) animateStamp(stamp);
     });
-  });
+  }
 
   // Add notch legend explaining the amount
   const legend = createNotchLegend(geometry, stockHalf.record.offer.amount, stockHalf.record.offer.currency);
@@ -950,6 +945,12 @@ async function renderMismatchedHalves(): Promise<void> {
   canvasContainer.appendChild(stockCanvas);
   canvasContainer.appendChild(foilCanvas);
   resultArea.appendChild(canvasContainer);
+
+  // The halves bump, recoil and flash red
+  animateJoin(
+    { container: canvasContainer, stock: stockCanvas, foil: foilCanvas, geometry: stockGeometry },
+    { outcome: 'rejected' }
+  );
 }
 
 function enterSeamMode(geometry: StickGeometry): void {

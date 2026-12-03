@@ -12,6 +12,7 @@ import { renderStoryScreen } from './screens/story';
 import { renderSticksScreen } from './screens/sticks';
 import { THEME_CSS } from './theme';
 import { registerServiceWorker } from './pwa';
+import { createSoundToggle } from './stick-fx';
 
 let themeInjected = false;
 
@@ -37,6 +38,17 @@ function renderTopbar(): void {
     border-bottom: 1px solid #5a3a1a;
   `;
 
+  // Title row: the name on the left, the sound switch on the right (keeps the nav on one line)
+  const titleRow = document.createElement('div');
+  titleRow.style.cssText = `
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0;
+    margin-bottom: 0.4rem;
+  `;
+
   const appName = document.createElement('div');
   appName.textContent = 'Split Tally';
   appName.style.cssText = `
@@ -46,9 +58,10 @@ function renderTopbar(): void {
     font-weight: bold;
     color: #f5c842;
     text-shadow: 0 0 10px rgba(245, 200, 66, 0.3);
-    margin-bottom: 0.4rem;
   `;
-  wrapper.appendChild(appName);
+  titleRow.appendChild(appName);
+  titleRow.appendChild(createSoundToggle());
+  wrapper.appendChild(titleRow);
 
   const nav = document.createElement('nav');
   nav.style.cssText = `

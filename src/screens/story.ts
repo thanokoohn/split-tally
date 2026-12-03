@@ -8,6 +8,7 @@ import type { TallyOffer, TallyRecord, TallyHalf } from '../record-v2';
 import { matchHalves } from '../match-v2';
 import { computeV2DrawingSeed } from '../draw-adapter';
 import { describeStickWithSeed, renderStick, type StickGeometry } from '../draw';
+import { animateJoinFull, animateSplit, animateStamp } from '../stick-fx';
 
 type Era = 'past' | 'today' | 'someday';
 type Scene = 1 | 2 | 3 | 4 | 5 | 6;
@@ -307,9 +308,19 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
 
       const wrapper = document.createElement('div');
       wrapper.style.cssText = 'display: flex; flex-direction: column; gap: 1.5rem; margin: 1rem 0;';
-      wrapper.appendChild(makeStickCanvas(stickData.geometry, 'stock', era.material));
-      wrapper.appendChild(makeStickCanvas(stickData.geometry, 'foil', era.material));
+      const stockCanvas = makeStickCanvas(stickData.geometry, 'stock', era.material);
+      const foilCanvas = makeStickCanvas(stickData.geometry, 'foil', era.material);
+      wrapper.appendChild(stockCanvas);
+      wrapper.appendChild(foilCanvas);
       container.appendChild(wrapper);
+      // The stick cracks and the halves move apart; the stacked halves are the final picture
+      animateSplit({
+        container: wrapper,
+        stock: stockCanvas,
+        foil: foilCanvas,
+        geometry: stickData.geometry,
+        material: era.material,
+      });
       break;
     }
 
@@ -378,8 +389,10 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
 
       container.appendChild(truthBox);
 
-      // Joined stick
-      container.appendChild(makeStickCanvas(stickData.geometry, 'full', era.material));
+      // Joined stick. On a verified match the halves slide together and flash first.
+      const joinedCanvas = makeStickCanvas(stickData.geometry, 'full', era.material);
+      container.appendChild(joinedCanvas);
+      if (truth.success) animateJoinFull(joinedCanvas, stickData.geometry, era.material);
 
       // Notch legend
       const counts: Record<number, number> = { 1000: 0, 100: 0, 20: 0, 1: 0 };
@@ -439,6 +452,7 @@ async function renderScene(container: HTMLElement, era: EraData, root: HTMLEleme
         stamp.style.cssText = 'position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-6deg); font-size: 2rem; font-weight: bold; color: #4ade80; border: 3px solid #4ade80; padding: 0.1rem 0.6rem; border-radius: 4px; background: rgba(0,0,0,0.45); text-shadow: 0 0 10px rgba(74, 222, 128, 0.8); pointer-events: none;';
         stamp.textContent = 'SETTLED';
         settledWrapper.appendChild(stamp);
+        animateStamp(stamp);
 
         container.appendChild(settledWrapper);
 

@@ -76,3 +76,21 @@ Requirements use EARS (Easy Approach to Requirements Syntax).
 **REQ-20** All cryptographic operations shall use the browser's native Web Crypto API; no third-party crypto library shall be used.
 
 **REQ-21** The UI shall display a plain-language disclaimer: tampering is detected by comparing halves; this is not proof of authorship and not a legal document.
+
+---
+
+## Effects and sound (T20)
+
+**REQ-22** When a stick is split (story "The Split", and when a stick is completed), the system shall shake the joined stick, run a bright crack along the split line, then move the halves apart with a few splinters, in about 900 ms.
+
+**REQ-23** When two halves are verified as a match (story "The Truth", Match screen), the system shall slide the halves together and flash, in about 700 ms. When a pair is rejected, the system shall bump the halves, recoil them and flash red in the same time.
+
+**REQ-24** When the SETTLED stamp appears, the system shall scale it from large to 1 and ring a bell.
+
+**REQ-25** The system shall synthesize every sound with WebAudio (crack, snap, buzz, bell); no audio files and no new dependencies. Sound shall play only after a user gesture and only while unmuted. If AudioContext is missing or blocked, the system shall stay silent and raise no error.
+
+**REQ-26** The top bar shall show a "Sound on" / "Sound off" button on the title row, so the navigation does not wrap at 390 px. The choice shall be stored in `localStorage` and shall still work for the current visit when storage is unavailable.
+
+**REQ-27** While `prefers-reduced-motion: reduce` is set, the system shall show the final state immediately and run no animation.
+
+**REQ-28** The picture left after an effect shall be identical to the picture shown without effects. When the screen changes during an effect, the system shall cancel the effect without error and leave no timer or frame request behind.

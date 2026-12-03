@@ -107,3 +107,13 @@ Each task is independently testable. Complete them in order; run `npm test` afte
 - Honest-limits disclaimer on both Split and Match screens (REQ-21).
 - MIT `LICENSE` file at repo root; About link in footer.
 - Manual smoke-test at 375 px viewport width.
+
+---
+
+## T20 — Crack, snap and sound (`stick-fx.ts`)
+
+- New `src/stick-fx.ts`: `animateSplit`, `animateJoin` (verified or rejected), `animateJoinFull` (single stick canvas), `animateStamp`, `playCrack`, `playSnap`, `playBuzz`, `playBell`, `isMuted` / `setMuted`, `createSoundToggle`, `cancelAllStickFx`. Sounds come from WebAudio; no audio files, no dependencies.
+- Use: story "The Split" (split), story "The Truth" (join), story "Repaid" and the settlement screen (stamp), completion screen (split), Match screen (join verified or rejected, then stamp).
+- Top bar: "Sound on / off" button on the title row (REQ-26).
+- `prefers-reduced-motion` skips the animation (REQ-27). Effects cancel on route change or when their element leaves the page (REQ-28).
+- Tests (`tests/stick-fx.test.ts`, fake AudioContext): sounds scheduled only when unmuted and after a gesture; silent without AudioContext; reduced motion ends at once in the final state; leaving the screen mid-animation throws nothing and leaves no timer; the mute choice persists.

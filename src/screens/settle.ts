@@ -27,6 +27,7 @@ import {
   type SettlementProposal,
 } from '../settlement';
 import { findLocalRecord, loadVerifiedSettlement, saveSettlement } from '../settlement-store';
+import { animateStamp } from '../stick-fx';
 
 // ── Small DOM helpers ──
 
@@ -119,13 +120,17 @@ export function describeSettlement(settlement: TallySettlement, currency: string
   return p;
 }
 
-/** Put the stamp on the joined stick if this phone holds a settlement that verifies. */
-export async function addSettledStampIfSettled(wrapper: HTMLElement, record: RawRecord): Promise<void> {
+/** Put the stamp on the joined stick if this phone holds a settlement that verifies. Returns the stamp, or null. */
+export async function addSettledStampIfSettled(wrapper: HTMLElement, record: RawRecord): Promise<HTMLElement | null> {
   try {
     const settled = await loadVerifiedSettlement(record);
-    if (settled) wrapper.appendChild(createSettledStamp());
+    if (!settled) return null;
+    const stamp = createSettledStamp();
+    wrapper.appendChild(stamp);
+    return stamp;
   } catch {
     // No stamp when the state cannot be read.
+    return null;
   }
 }
 
@@ -137,9 +142,11 @@ async function appendSettledStick(box: HTMLElement, record: TallyRecord, settlem
   const seed = await computeV2DrawingSeed(record);
   renderStick(canvas, describeStickWithSeed(record.offer.amount, seed), 'full');
   wrap.appendChild(canvas);
-  wrap.appendChild(createSettledStamp());
+  const stamp = createSettledStamp();
+  wrap.appendChild(stamp);
   box.appendChild(wrap);
   box.appendChild(describeSettlement(settlement, record.offer.currency));
+  animateStamp(stamp);
 }
 
 // ── Creditor: start a settlement proposal ──
