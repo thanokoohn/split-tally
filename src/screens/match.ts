@@ -400,11 +400,10 @@ function showLoadMenu(role: 'stock' | 'foil'): void {
   // Load from device button
   const loadBtn = document.createElement('button');
   loadBtn.textContent = 'Load from This Device';
+  loadBtn.className = 'btn-secondary';
   loadBtn.style.cssText = `
     width: 100%;
-    padding: 1rem;
     margin: 0.5rem 0;
-    font-size: 1rem;
   `;
   loadBtn.addEventListener('click', async () => {
     document.body.removeChild(overlay);
@@ -415,12 +414,10 @@ function showLoadMenu(role: 'stock' | 'foil'): void {
   // Cancel button
   const cancelBtn = document.createElement('button');
   cancelBtn.textContent = 'Cancel';
+  cancelBtn.className = 'btn-secondary';
   cancelBtn.style.cssText = `
     width: 100%;
-    padding: 1rem;
     margin: 0.5rem 0;
-    font-size: 1rem;
-    background: #333;
   `;
   cancelBtn.addEventListener('click', () => {
     document.body.removeChild(overlay);
@@ -845,18 +842,16 @@ async function renderVerifiedMatch(): Promise<void> {
   setTimeout(() => {
     const seamBtn = document.createElement('button');
     seamBtn.textContent = 'Enter Seam Mode';
-    seamBtn.style.padding = '1rem 2rem';
-    seamBtn.style.marginTop = '1rem';
-    seamBtn.style.fontSize = '1rem';
+    seamBtn.className = 'btn-secondary';
+    seamBtn.style.cssText = 'width: 100%; margin-top: 1rem;';
     seamBtn.addEventListener('click', () => enterSeamMode(geometry));
     resultArea.appendChild(seamBtn);
 
     // Add Forge Lab button
     const forgeBtn = document.createElement('button');
     forgeBtn.textContent = 'Visit Forge Lab';
-    forgeBtn.style.padding = '1rem 2rem';
-    forgeBtn.style.marginTop = '0.5rem';
-    forgeBtn.style.fontSize = '1rem';
+    forgeBtn.className = 'btn-secondary';
+    forgeBtn.style.cssText = 'width: 100%; margin-top: 0.5rem;';
     forgeBtn.style.background = '#3a2a1a';
     forgeBtn.style.color = '#d97706';
     forgeBtn.addEventListener('click', () => {

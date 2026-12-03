@@ -27,31 +27,30 @@ function renderTopbar(): void {
 
   const wrapper = document.createElement('div');
   wrapper.style.cssText = `
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0.75rem 1rem;
+    display: block;
+    padding: 0.5rem 1rem;
     background: #0d0a07;
     border-bottom: 1px solid #5a3a1a;
-    max-width: 100%;
   `;
 
   const appName = document.createElement('div');
   appName.textContent = 'Split Tally';
   appName.style.cssText = `
-    font-size: 1.3rem;
+    display: block;
+    padding: 0;
+    font-size: 1.1rem;
     font-weight: bold;
     color: #f5c842;
     text-shadow: 0 0 10px rgba(245, 200, 66, 0.3);
+    margin-bottom: 0.4rem;
   `;
   wrapper.appendChild(appName);
 
   const nav = document.createElement('nav');
   nav.style.cssText = `
     display: flex;
-    gap: 1rem;
+    gap: 0.75rem;
     align-items: center;
-    flex-wrap: wrap;
   `;
 
   const links = [
@@ -67,12 +66,13 @@ function renderTopbar(): void {
     a.textContent = link.label;
     a.style.cssText = `
       text-decoration: none;
-      padding: 0.4rem 0.8rem;
+      padding: 0.35rem 0.6rem;
       border-radius: 4px;
       color: #a89070;
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       cursor: pointer;
       transition: color 0.15s, background 0.15s;
+      white-space: nowrap;
     `;
     
     if (getRoute() === link.route) {
@@ -192,7 +192,8 @@ function renderAboutScreen(root: HTMLElement): void {
     },
     {
       title: 'Built with Kiro',
-      text: 'Product design via steering specs. Test-driven development via Vitest + fast-check property tests. Keyboard-driven hooks and automation. Vibe coding and flow.',
+      text: 'Steering docs in .kiro/steering define the product, tech stack, and structure. Specs in .kiro/specs guide development. A hook (.kiro/hooks/test-on-save.json) runs unit and property tests with Vitest and fast-check on every file save.',
+      link: { text: 'View source on GitHub', href: 'https://github.com/thanokoohn/split-tally' },
     },
   ];
 
@@ -206,6 +207,16 @@ function renderAboutScreen(root: HTMLElement): void {
     p.textContent = sec.text;
     p.style.cssText = 'line-height: 1.65;';
     container.appendChild(p);
+    
+    if ('link' in sec && sec.link) {
+      const a = document.createElement('a');
+      a.href = sec.link.href;
+      a.textContent = sec.link.text;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.cssText = 'color: #f5c842; text-decoration: underline;';
+      container.appendChild(a);
+    }
   }
 
   root.appendChild(container);

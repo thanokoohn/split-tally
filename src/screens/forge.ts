@@ -44,27 +44,37 @@ export async function renderForgeScreen(root: HTMLElement): Promise<void> {
         <p style="margin: 0.5rem 0; color: #4ade80; font-weight: bold;">Demo Stick: "Hackathon Bounty" - 100 USD from Alice to Bob</p>
       </div>
       
-      <div id="attacks-grid" style="display: grid; gap: 0.75rem; margin: 2rem 0;">
-        <button class="attack-btn" data-attack="honest" style="padding: 1rem; font-size: 1rem; background: #1a4d1a; color: #4ade80;">✓ Honest Pair</button>
-        <button class="attack-btn" data-attack="changeAmountOneHalf" style="padding: 1rem; font-size: 1rem;">Change Amount (stock only)</button>
-        <button class="attack-btn" data-attack="changeMemoOneHalf" style="padding: 1rem; font-size: 1rem;">Change Memo (stock only)</button>
-        <button class="attack-btn" data-attack="flipCreditorSigBitOneHalf" style="padding: 1rem; font-size: 1rem;">Flip Creditor Sig (stock only)</button>
-        <button class="attack-btn" data-attack="changeAmountBothHalves" style="padding: 1rem; font-size: 1rem;">Rewrite Amount (both halves)</button>
-        <button class="attack-btn" data-attack="flipCreditorSigBitBothHalves" style="padding: 1rem; font-size: 1rem;">Flip Creditor Sig (both)</button>
-        <button class="attack-btn" data-attack="changeStockHashBothHalves" style="padding: 1rem; font-size: 1rem;">Change Stock Hash (both)</button>
-        <button class="attack-btn" data-attack="swapPublicKeyBothHalves" style="padding: 1rem; font-size: 1rem;">Swap Public Key (both)</button>
-        <button class="attack-btn" data-attack="removeAcceptanceBothHalves" style="padding: 1rem; font-size: 1rem;">Remove Acceptance</button>
-        <button class="attack-btn" data-attack="swapAcceptanceBothHalves" style="padding: 1rem; font-size: 1rem;">Swap Acceptance</button>
-        <button class="attack-btn" data-attack="changeCreditorSigAfterAcceptance" style="padding: 1rem; font-size: 1rem;">Re-sign After Acceptance</button>
-        <button class="attack-btn" data-attack="creditorForgesAcceptance" style="padding: 1rem; font-size: 1rem;">Creditor Forges Acceptance</button>
-        <button class="attack-btn" data-attack="secondPersonAccepts" style="padding: 1rem; font-size: 1rem;">Second Person Accepts</button>
-        <button class="attack-btn" data-attack="stockSecretFromOtherStick" style="padding: 1rem; font-size: 1rem;">Wrong Stock Secret</button>
-        <button class="attack-btn" data-attack="bothStock" style="padding: 1rem; font-size: 1rem;">Both Stock (not foil)</button>
+      <div id="result-area" style="margin: 2rem 0; scroll-margin-top: 100px;"></div>
+      
+      <button id="btn-reset" class="btn-secondary" style="display: none; margin: 1rem 0; width: 100%;">Reset</button>
+      
+      <button class="attack-btn btn-primary" data-attack="honest" style="width: 100%;">✓ Honest Pair (no cheating)</button>
+      
+      <h3 style="margin: 2rem 0 1rem 0; color: #d4a574;">Change one half</h3>
+      <div class="attack-group" style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.5rem;">
+        <button class="attack-btn btn-secondary" data-attack="changeAmountOneHalf">Change Amount (stock only)</button>
+        <button class="attack-btn btn-secondary" data-attack="changeMemoOneHalf">Change Memo (stock only)</button>
+        <button class="attack-btn btn-secondary" data-attack="flipCreditorSigBitOneHalf">Flip Creditor Sig (stock only)</button>
       </div>
       
-      <button id="btn-reset" style="padding: 1rem 2rem; font-size: 1rem; display: none; margin: 1rem 0;">Reset</button>
+      <h3 style="margin: 2rem 0 1rem 0; color: #d4a574;">Rewrite both halves</h3>
+      <div class="attack-group" style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.5rem;">
+        <button class="attack-btn btn-secondary" data-attack="changeAmountBothHalves">Rewrite Amount (both halves)</button>
+        <button class="attack-btn btn-secondary" data-attack="flipCreditorSigBitBothHalves">Flip Creditor Sig (both)</button>
+        <button class="attack-btn btn-secondary" data-attack="changeStockHashBothHalves">Change Stock Hash (both)</button>
+        <button class="attack-btn btn-secondary" data-attack="swapPublicKeyBothHalves">Swap Public Key (both)</button>
+      </div>
       
-      <div id="result-area"></div>
+      <h3 style="margin: 2rem 0 1rem 0; color: #d4a574;">Cheat with acceptance or secrets</h3>
+      <div class="attack-group" style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.5rem;">
+        <button class="attack-btn btn-secondary" data-attack="removeAcceptanceBothHalves">Remove Acceptance</button>
+        <button class="attack-btn btn-secondary" data-attack="swapAcceptanceBothHalves">Swap Acceptance</button>
+        <button class="attack-btn btn-secondary" data-attack="changeCreditorSigAfterAcceptance">Re-sign After Acceptance</button>
+        <button class="attack-btn btn-secondary" data-attack="creditorForgesAcceptance">Creditor Forges Acceptance</button>
+        <button class="attack-btn btn-secondary" data-attack="secondPersonAccepts">Second Person Accepts</button>
+        <button class="attack-btn btn-secondary" data-attack="stockSecretFromOtherStick">Wrong Stock Secret</button>
+        <button class="attack-btn btn-secondary" data-attack="bothStock">Both Stock (not foil)</button>
+      </div>
       
       <div id="status-line" style="margin-top: 2rem; padding: 0.5rem; text-align: center; color: #a89070; font-size: 0.85rem; border-top: 1px solid #5a3a1a;">
         Ready
@@ -242,44 +252,28 @@ async function runAttack(attackType: AttackType): Promise<void> {
 
     resultArea.innerHTML = '';
 
-    // Show banner with REAL step and reason
-    const banner = document.createElement('div');
-    banner.style.cssText = `
-      padding: 1rem;
-      margin-bottom: 1rem;
-      border-radius: 4px;
-      font-size: 1.1rem;
-      font-weight: bold;
-    `;
-
-    if (result.success) {
-      banner.style.background = '#1a4d1a';
-      banner.style.color = '#4ade80';
-      banner.textContent = '✓ Verified';
-    } else {
-      banner.style.background = '#4d1a1a';
-      banner.style.color = '#f87171';
-      
-      // Safe text rendering with REAL step and reason
-      const bannerText = document.createTextNode(`✗ Not a match, step ${result.step}: `);
-      const reason = document.createTextNode(result.reason);
-      banner.appendChild(bannerText);
-      banner.appendChild(reason);
-    }
-
-    resultArea.appendChild(banner);
-
-    // Show explanation
+    // Show two-line plain English explanation
     const explanation = document.createElement('div');
     explanation.style.cssText = `
-      padding: 0.75rem;
+      padding: 1rem;
       margin-bottom: 1rem;
-      background: #2a2a2a;
+      background: ${result.success ? '#1a4d1a' : '#4d1a1a'};
       border-radius: 4px;
       border-left: 4px solid ${result.success ? '#4ade80' : '#f87171'};
-      color: #ccc;
     `;
-    explanation.textContent = getExplanation(attackType, result.step);
+
+    const whatLine = document.createElement('p');
+    whatLine.style.cssText = 'margin: 0 0 0.5rem 0; color: #e0e0e0; font-weight: 500;';
+    whatLine.textContent = getWhatForgerTried(attackType);
+    explanation.appendChild(whatLine);
+
+    const caughtLine = document.createElement('p');
+    caughtLine.style.cssText = `margin: 0; color: ${result.success ? '#4ade80' : '#f87171'}; font-weight: bold;`;
+    caughtLine.textContent = result.success 
+      ? '✓ All 7 verification steps passed.'
+      : `Caught at step ${result.step}: ${result.reason}`;
+    explanation.appendChild(caughtLine);
+
     resultArea.appendChild(explanation);
 
     // Show halves
@@ -291,6 +285,9 @@ async function runAttack(attackType: AttackType): Promise<void> {
 
     // Show reset button
     document.getElementById('btn-reset')!.style.display = 'block';
+    
+    // Scroll result into view
+    resultArea.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   } catch (err) {
     resultArea.innerHTML = '';
     const errorDiv = document.createElement('div');
@@ -302,41 +299,44 @@ async function runAttack(attackType: AttackType): Promise<void> {
     `;
     errorDiv.textContent = `Error: ${err instanceof Error ? err.message : 'Unknown error'}`;
     resultArea.appendChild(errorDiv);
+    resultArea.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }
 }
 
-function getExplanation(attackType: AttackType, step: number): string {
+function getWhatForgerTried(attackType: AttackType): string {
   switch (attackType) {
     case 'honest':
-      return 'All 7 verification steps passed.';
+      return 'What the forger tried: Nothing — this is an honest pair.';
     case 'changeAmountOneHalf':
+      return 'What the forger tried: Change the amount on only the stock half.';
     case 'changeMemoOneHalf':
+      return 'What the forger tried: Change the memo text on only the stock half.';
     case 'flipCreditorSigBitOneHalf':
-      return `Step ${step}: The halves no longer agree on the record content.`;
+      return 'What the forger tried: Corrupt the creditor signature on only the stock half.';
     case 'changeAmountBothHalves':
-      return `Step ${step}: Creditor signature no longer verifies after rewriting the amount in both halves.`;
+      return 'What the forger tried: Rewrite the amount on both halves to match.';
     case 'flipCreditorSigBitBothHalves':
-      return `Step ${step}: Creditor signature corrupted in both halves.`;
+      return 'What the forger tried: Corrupt the creditor signature on both halves.';
     case 'changeStockHashBothHalves':
-      return `Step ${step}: Stock hash changed in both halves, but creditor signature covers the original hash.`;
+      return 'What the forger tried: Change the stock hash on both halves to match.';
     case 'swapPublicKeyBothHalves':
-      return `Step ${step}: Public key replaced in both halves, creditor signature no longer verifies.`;
+      return 'What the forger tried: Replace the creditor public key on both halves.';
     case 'removeAcceptanceBothHalves':
-      return `Step ${step}: Acceptance signature removed from both halves.`;
+      return 'What the forger tried: Remove the acceptance signature from both halves.';
     case 'swapAcceptanceBothHalves':
-      return `Step ${step}: Acceptance signature from a different stick fails verification.`;
+      return 'What the forger tried: Swap in an acceptance signature from a different stick.';
     case 'changeCreditorSigAfterAcceptance':
-      return `Step ${step}: Creditor re-signed the offer after the debtor accepted; the acceptance signature no longer verifies because it covered the original creditor signature.`;
+      return 'What the forger tried: Re-sign the offer after the debtor already accepted.';
     case 'creditorForgesAcceptance':
-      return `Step ${step}: Creditor created a fake stock using their own key as "debtor"; paired with the real foil, the debtor public keys do not match. (A creditor can build a whole fake stick for themselves, but the real foil held by the real debtor matters.)`;
+      return 'What the forger tried: Creditor creates a fake stock using their own key as debtor.';
     case 'secondPersonAccepts':
-      return `Step ${step}: A different debtor accepted the same offer; their foil paired with the real stock fails because the debtor public keys differ.`;
+      return 'What the forger tried: A second person accepts the same offer with their own key.';
     case 'stockSecretFromOtherStick':
-      return `Step ${step}: Stock secret from a different stick does not hash to the committed stockHash.`;
+      return 'What the forger tried: Use a stock secret from a completely different stick.';
     case 'bothStock':
-      return `Step ${step}: Both halves claim to be stock (not foil).`;
+      return 'What the forger tried: Present two stock halves instead of stock and foil.';
     default:
-      return 'Attack detected.';
+      return 'What the forger tried: Unknown attack.';
   }
 }
 
