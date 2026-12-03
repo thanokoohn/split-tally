@@ -2,7 +2,7 @@
  * Accept screen - T6: scan offer, verify, accept, display acceptance QR
  */
 
-import { decodeOffer, encodeAcceptanceFromData } from '../encoding';
+import { decodeOffer, encodeAcceptanceFromData, encodeHalf } from '../encoding';
 import {
   generateKeypair,
   signAcceptance,
@@ -288,7 +288,7 @@ async function handleAccept(root: HTMLElement): Promise<void> {
     await displayAcceptanceQR(fullURL);
 
     // After QR dismissed, show foil half picture and options
-    await showAcceptanceComplete(root, foilHalf, acceptanceEncoded);
+    await showAcceptanceComplete(root, foilHalf);
   } catch (err) {
     // Re-enable button on error
     if (acceptBtn) {
@@ -378,7 +378,7 @@ async function displayAcceptanceQR(fullURL: string): Promise<void> {
   });
 }
 
-async function showAcceptanceComplete(root: HTMLElement, foilHalf: TallyHalf, acceptanceEncoded: string): Promise<void> {
+async function showAcceptanceComplete(root: HTMLElement, foilHalf: TallyHalf): Promise<void> {
   root.innerHTML = '';
 
   const container = document.createElement('div');
@@ -414,7 +414,7 @@ async function showAcceptanceComplete(root: HTMLElement, foilHalf: TallyHalf, ac
   showQRBtn.className = 'btn-primary';
   showQRBtn.textContent = 'Show My Half (QR)';
   showQRBtn.addEventListener('click', async () => {
-    const halfURL = `${location.origin}${location.pathname}#h=${acceptanceEncoded}`;
+    const halfURL = `${location.origin}${location.pathname}#h=${await encodeHalf(foilHalf)}`;
     const qrDataURL = await generateQRDataURL(halfURL);
     await displayQROverlay(qrDataURL, 'Your Foil Half');
   });

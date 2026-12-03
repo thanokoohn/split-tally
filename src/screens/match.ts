@@ -147,6 +147,11 @@ export async function renderMatchScreen(root: HTMLElement): Promise<void> {
   updateUI();
 }
 
+// IndexedDB returns records in key (random UUID) order, so pick by creation time.
+function newestStored<T extends { createdAt?: string }>(items: T[]): T {
+  return items.reduce((a, b) => (String(b.createdAt ?? '') > String(a.createdAt ?? '') ? b : a));
+}
+
 async function autoLoadMyHalf(): Promise<void> {
   try {
     const db = await openDB();
@@ -162,7 +167,7 @@ async function autoLoadMyHalf(): Promise<void> {
           const halves = stockRequest.result;
           if (halves && halves.length > 0) {
             // Take the most recent
-            const data = halves[halves.length - 1];
+            const data = newestStored(halves);
             myHalf = data.half;
             stockHalf = data.half;
             
@@ -194,17 +199,17 @@ async function autoLoadMyHalf(): Promise<void> {
       const halves = foilRequest.result;
       if (halves && halves.length > 0) {
         // Build TallyHalf from stored data
-        const data = halves[halves.length - 1];
+        const data = newestStored(halves);
         const { sha256: sha256Fn } = await import('../crypto-v2');
         myHalf = {
           record: {
             offer: data.offer,
-            debtorPublicKey: data.debtorPublicKey,
-            foilHash: data.foilHash || await sha256Fn(data.foilSecret),
-            acceptanceSignature: data.acceptanceSignature,
+            debtorPublicKey: new Uint8Array(data.debtorPublicKey),
+            foilHash: new Uint8Array(data.foilHash || await sha256Fn(new Uint8Array(data.foilSecret))),
+            acceptanceSignature: new Uint8Array(data.acceptanceSignature),
           },
           role: 'foil',
-          secret: data.foilSecret,
+          secret: new Uint8Array(data.foilSecret),
         };
         foilHalf = myHalf;
         
@@ -446,7 +451,7 @@ async function loadFromDevice(role: 'stock' | 'foil'): Promise<void> {
               resolve();
             } else {
               // For now, take the most recent
-              stockHalf = halves[halves.length - 1].half;
+              stockHalf = newestStored(halves).half;
               if (stockHalf) {
                 stockFingerprint = await computeFingerprint(stockHalf);
               }
@@ -475,17 +480,17 @@ async function loadFromDevice(role: 'stock' | 'foil'): Promise<void> {
       const halves = request.result;
       if (halves && halves.length > 0) {
         // Build TallyHalf from stored data
-        const data = halves[halves.length - 1];
+        const data = newestStored(halves);
         const { sha256: sha256Fn } = await import('../crypto-v2');
         foilHalf = {
           record: {
             offer: data.offer,
-            debtorPublicKey: data.debtorPublicKey,
-            foilHash: data.foilHash || await sha256Fn(data.foilSecret),
-            acceptanceSignature: data.acceptanceSignature,
+            debtorPublicKey: new Uint8Array(data.debtorPublicKey),
+            foilHash: new Uint8Array(data.foilHash || await sha256Fn(new Uint8Array(data.foilSecret))),
+            acceptanceSignature: new Uint8Array(data.acceptanceSignature),
           },
           role: 'foil',
-          secret: data.foilSecret,
+          secret: new Uint8Array(data.foilSecret),
         };
         foilFingerprint = await computeFingerprint(foilHalf);
         updateUI();
