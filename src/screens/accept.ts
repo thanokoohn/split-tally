@@ -181,7 +181,7 @@ function showOfferPreview(root: HTMLElement, offer: TallyOffer): void {
     ['Memo', offer.memo],
     ['Creditor', offer.creditor],
     ['Debtor', offer.debtor],
-    ['Date', new Date(offer.createdAt).toLocaleString()],
+    ['Date', new Date(offer.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })],
   ];
 
   for (const [label, value] of fields) {
