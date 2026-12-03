@@ -32,12 +32,16 @@ if (typeof window !== 'undefined') {
 
 export async function renderMatchScreen(root: HTMLElement): Promise<void> {
   root.innerHTML = `
-    <div style="max-width: 600px; margin: 2rem auto; padding: 1rem;">
+    <div class="v2-container">
       <h1>Match</h1>
       <p>Load two halves to verify they match.</p>
       
+      <div id="init-status" style="margin: 1rem 0; padding: 0.5rem; background: #1a1a1a; border-radius: 4px; min-height: 1.5rem; color: #a89070;">
+        Loading...
+      </div>
+      
       <div id="my-half-section" style="margin: 2rem 0; display: none;">
-        <button id="btn-show-my-half" style="padding: 0.75rem 1.5rem; background: #2d4a2d; color: #4ade80;">
+        <button id="btn-show-my-half" class="btn-primary">
           Show My Half (QR)
         </button>
         <p style="color: #888; font-size: 0.9rem; margin-top: 0.5rem;">
@@ -47,9 +51,9 @@ export async function renderMatchScreen(root: HTMLElement): Promise<void> {
       
       <div id="load-section" style="margin: 2rem 0;">
         <h2>Load Halves</h2>
-        <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0;">
-          <button id="btn-load-stock" style="padding: 0.75rem 1.5rem;">Load Stock Half</button>
-          <button id="btn-load-foil" style="padding: 0.75rem 1.5rem;">Load Foil Half</button>
+        <div class="btn-wrapper">
+          <button id="btn-load-stock" class="btn-secondary">Load Stock Half</button>
+          <button id="btn-load-foil" class="btn-secondary">Load Foil Half</button>
         </div>
         
         <div id="loaded-info" style="margin: 1rem 0; padding: 1rem; background: #1a1a1a; border-radius: 4px;">
@@ -59,28 +63,74 @@ export async function renderMatchScreen(root: HTMLElement): Promise<void> {
       </div>
       
       <div id="verify-section" style="margin: 2rem 0;">
-        <button id="btn-verify" disabled style="padding: 1rem 2rem; font-size: 1rem;">Verify</button>
+        <button id="btn-verify" disabled class="btn-primary">Verify</button>
+        <p id="verify-reason" style="color: #888; font-size: 0.9rem; margin-top: 0.5rem;">Load both halves first</p>
       </div>
       
       <div id="result-area"></div>
+      
+      <div id="status-line" style="margin-top: 2rem; padding: 0.5rem; text-align: center; color: #a89070; font-size: 0.85rem; border-top: 1px solid #5a3a1a;">
+        Ready
+      </div>
     </div>
   `;
 
-  // Check if we arrived via #h= link
-  const hash = location.hash;
-  if (hash.startsWith('#h=')) {
-    const encoded = hash.slice(3);
-    await loadHalfFromLink(encoded);
-  }
-
-  // Try to auto-load MY half from IndexedDB (only fills empty slots)
-  await autoLoadMyHalf();
-
-  // Set up event listeners
+  // Register ALL click handlers SYNCHRONOUSLY before any await
   document.getElementById('btn-show-my-half')!.addEventListener('click', showMyHalfQR);
-  document.getElementById('btn-load-stock')!.addEventListener('click', () => showLoadMenu('stock'));
-  document.getElementById('btn-load-foil')!.addEventListener('click', () => showLoadMenu('foil'));
+  document.getElementById('btn-load-stock')!.addEventListener('click', () => {
+    const statusLine = document.getElementById('status-line');
+    if (statusLine && !stockHalf && !foilHalf && !myHalf) {
+      statusLine.textContent = 'Still loading, one moment...';
+      setTimeout(() => showLoadMenu('stock'), 100);
+    } else {
+      showLoadMenu('stock');
+    }
+  });
+  document.getElementById('btn-load-foil')!.addEventListener('click', () => {
+    const statusLine = document.getElementById('status-line');
+    if (statusLine && !stockHalf && !foilHalf && !myHalf) {
+      statusLine.textContent = 'Still loading, one moment...';
+      setTimeout(() => showLoadMenu('foil'), 100);
+    } else {
+      showLoadMenu('foil');
+    }
+  });
   document.getElementById('btn-verify')!.addEventListener('click', handleVerify);
+
+  // Now do async init with timeout and error handling
+  const initStatus = document.getElementById('init-status');
+  const statusLine = document.getElementById('status-line');
+  
+  try {
+    // Check if we arrived via #h= link
+    const hash = location.hash;
+    if (hash.startsWith('#h=')) {
+      const encoded = hash.slice(3);
+      await Promise.race([
+        loadHalfFromLink(encoded),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Link loading timeout')), 5000))
+      ]);
+    }
+
+    // Try to auto-load MY half from IndexedDB with timeout
+    await Promise.race([
+      autoLoadMyHalf(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Storage is blocked or slow. Close other tabs of this site and reload.')), 5000))
+    ]);
+
+    if (initStatus) initStatus.textContent = 'Ready';
+    if (statusLine) statusLine.textContent = 'Ready';
+  } catch (err) {
+    const errorMsg = `Could not open storage: ${(err as Error).message}`;
+    if (initStatus) {
+      initStatus.textContent = errorMsg;
+      initStatus.style.color = '#f08070';
+    }
+    if (statusLine) {
+      statusLine.textContent = errorMsg;
+      statusLine.style.color = '#f08070';
+    }
+  }
 
   updateUI();
 }
@@ -162,6 +212,8 @@ async function autoLoadMyHalf(): Promise<void> {
     }
   } catch (err) {
     console.error('Failed to auto-load my half:', err);
+    // Re-throw so outer catch can display it
+    throw err;
   }
 }
 

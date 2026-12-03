@@ -48,16 +48,23 @@ export async function retrievePrivateKey(role: 'creditor' | 'debtor', recordId: 
 
 /**
  * Generate ECDSA P-256 keypair (non-extractable).
- * Store private key in IndexedDB.
+ * Store private key in IndexedDB unless skipStorage is true.
+ * @param skipStorage - If true, do not write to IndexedDB (for demos/tests)
  */
-export async function generateKeypair(role: 'creditor' | 'debtor', recordId: string): Promise<CryptoKeyPair> {
+export async function generateKeypair(
+  role: 'creditor' | 'debtor',
+  recordId: string,
+  skipStorage: boolean = false
+): Promise<CryptoKeyPair> {
   const keyPair = await subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-256' },
     false, // NON-EXTRACTABLE
     ['sign', 'verify']
   );
 
-  await storePrivateKey(role, recordId, keyPair.privateKey);
+  if (!skipStorage) {
+    await storePrivateKey(role, recordId, keyPair.privateKey);
+  }
 
   return keyPair;
 }

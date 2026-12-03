@@ -32,9 +32,13 @@ let demoStockGeometry: StickGeometry | null = null;
 
 export async function renderForgeScreen(root: HTMLElement): Promise<void> {
   root.innerHTML = `
-    <div style="max-width: 600px; margin: 2rem auto; padding: 1rem;">
+    <div class="v2-container">
       <h1>Forge Lab</h1>
       <p>Try to cheat. Watch the app catch it.</p>
+      
+      <div id="init-status" style="margin: 1rem 0; padding: 0.5rem; background: #1a1a1a; border-radius: 4px; min-height: 1.5rem; color: #a89070;">
+        Loading demo stick...
+      </div>
       
       <div style="margin: 2rem 0; padding: 1rem; background: #1a3a1a; border-radius: 4px;">
         <p style="margin: 0.5rem 0; color: #4ade80; font-weight: bold;">Demo Stick: "Hackathon Bounty" - 100 USD from Alice to Bob</p>
@@ -61,37 +65,89 @@ export async function renderForgeScreen(root: HTMLElement): Promise<void> {
       <button id="btn-reset" style="padding: 1rem 2rem; font-size: 1rem; display: none; margin: 1rem 0;">Reset</button>
       
       <div id="result-area"></div>
+      
+      <div id="status-line" style="margin-top: 2rem; padding: 0.5rem; text-align: center; color: #a89070; font-size: 0.85rem; border-top: 1px solid #5a3a1a;">
+        Ready
+      </div>
     </div>
   `;
 
-  // Load demo sticks
-  demoStick = await loadDemoStick();
-  secondStick = await loadDemoStick();
-  demoStockGeometry = await computeStockGeometry(demoStick.stock);
-
-  // Set up attack button handlers
+  // Register ALL click handlers SYNCHRONOUSLY before any await
   document.querySelectorAll('.attack-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
+      const statusLine = document.getElementById('status-line');
+      if (!demoStick || !demoStockGeometry) {
+        if (statusLine) statusLine.textContent = 'Still loading, one moment...';
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (!demoStick || !demoStockGeometry) {
+          if (statusLine) statusLine.textContent = 'Demo stick not ready. Reload the page.';
+          return;
+        }
+      }
       const attack = (btn as HTMLElement).getAttribute('data-attack') as AttackType;
       await runAttack(attack);
     });
   });
 
-  // Set up reset button
   document.getElementById('btn-reset')!.addEventListener('click', async () => {
-    demoStick = await loadDemoStick();
-    secondStick = await loadDemoStick();
-    demoStockGeometry = await computeStockGeometry(demoStick.stock);
-    document.getElementById('result-area')!.innerHTML = '';
-    document.getElementById('btn-reset')!.style.display = 'none';
+    const statusLine = document.getElementById('status-line');
+    try {
+      if (statusLine) statusLine.textContent = 'Resetting...';
+      demoStick = await loadDemoStick();
+      secondStick = await loadDemoStick();
+      if (demoStick) {
+        demoStockGeometry = await computeStockGeometry(demoStick.stock);
+      }
+      document.getElementById('result-area')!.innerHTML = '';
+      document.getElementById('btn-reset')!.style.display = 'none';
+      if (statusLine) statusLine.textContent = 'Ready';
+    } catch (err) {
+      if (statusLine) {
+        statusLine.textContent = `Reset failed: ${(err as Error).message}`;
+        statusLine.style.color = '#f08070';
+      }
+    }
   });
+
+  // Now do async init with error handling
+  const initStatus = document.getElementById('init-status');
+  const statusLine = document.getElementById('status-line');
+  
+  try {
+    // Load demo sticks (memory-only keys, no IndexedDB)
+    demoStick = await Promise.race([
+      loadDemoStick(),
+      new Promise<{ stock: TallyHalf; foil: TallyHalf }>((_, reject) => 
+        setTimeout(() => reject(new Error('Demo stick generation timeout')), 5000)
+      )
+    ]);
+    
+    secondStick = await loadDemoStick();
+    
+    if (demoStick) {
+      demoStockGeometry = await computeStockGeometry(demoStick.stock);
+    }
+
+    if (initStatus) initStatus.textContent = 'Demo stick ready';
+    if (statusLine) statusLine.textContent = 'Ready';
+  } catch (err) {
+    const errorMsg = `Could not create demo: ${(err as Error).message}`;
+    if (initStatus) {
+      initStatus.textContent = errorMsg;
+      initStatus.style.color = '#f08070';
+    }
+    if (statusLine) {
+      statusLine.textContent = errorMsg;
+      statusLine.style.color = '#f08070';
+    }
+  }
 }
 
 export async function loadDemoStick(): Promise<{ stock: TallyHalf; foil: TallyHalf }> {
   const recordId = 'forge-demo-' + Date.now();
 
-  // Creditor creates offer
-  const creditorKeyPair = await generateKeypair('creditor', recordId);
+  // Creditor creates offer (memory-only keys, no IndexedDB writes)
+  const creditorKeyPair = await generateKeypair('creditor', recordId, true);
   const stockSecret = generateSecret();
   const stockHash = await sha256(stockSecret);
   const creditorPublicKey = await exportRawPublicKey(creditorKeyPair.publicKey);
@@ -110,8 +166,8 @@ export async function loadDemoStick(): Promise<{ stock: TallyHalf; foil: TallyHa
 
   offer.creditorSignature = await signOffer(offer, creditorKeyPair.privateKey);
 
-  // Debtor accepts
-  const debtorKeyPair = await generateKeypair('debtor', recordId + '-debtor');
+  // Debtor accepts (memory-only keys)
+  const debtorKeyPair = await generateKeypair('debtor', recordId + '-debtor', true);
   const foilSecret = generateSecret();
   const foilHash = await sha256(foilSecret);
   const debtorPublicKey = await exportRawPublicKey(debtorKeyPair.publicKey);
@@ -339,7 +395,7 @@ async function applyAttack(stock: TallyHalf, foil: TallyHalf, attack: AttackType
       // Re-generate a valid creditor signature for the SAME offer
       // This simulates the creditor re-signing AFTER the debtor accepted
       const recordId = 'forge-attack-' + Date.now();
-      const newCreditorKeyPair = await generateKeypair('creditor', recordId);
+      const newCreditorKeyPair = await generateKeypair('creditor', recordId, true); // Memory-only
       const newCreditorPublicKey = await exportRawPublicKey(newCreditorKeyPair.publicKey);
       
       // Update the public key first
@@ -361,7 +417,7 @@ async function applyAttack(stock: TallyHalf, foil: TallyHalf, attack: AttackType
       // Keep the SAME offer as the real foil
       // The creditor creates a new acceptance using their own key as "debtor"
       const recordId = 'forge-attack-creditor-' + Date.now();
-      const fakeDebtorKeyPair = await generateKeypair('creditor', recordId); // Creditor pretends to be debtor
+      const fakeDebtorKeyPair = await generateKeypair('creditor', recordId, true); // Memory-only
       const fakeDebtorPublicKey = await exportRawPublicKey(fakeDebtorKeyPair.publicKey);
       
       // Keep the same offer (from foil), but fake the acceptance
@@ -388,7 +444,7 @@ async function applyAttack(stock: TallyHalf, foil: TallyHalf, attack: AttackType
       // A second person (different debtor) accepts the SAME offer
       // We need to generate a second valid acceptance for the same offer
       const recordId = 'forge-attack-second-debtor-' + Date.now();
-      const secondDebtorKeyPair = await generateKeypair('debtor', recordId);
+      const secondDebtorKeyPair = await generateKeypair('debtor', recordId, true); // Memory-only
       const secondDebtorPublicKey = await exportRawPublicKey(secondDebtorKeyPair.publicKey);
       const secondFoilSecret = generateSecret();
       const secondFoilHash = await sha256(secondFoilSecret);

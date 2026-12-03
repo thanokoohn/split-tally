@@ -1,5 +1,6 @@
 /**
  * Complete screen - T7: creditor scans acceptance QR, verifies, stores stock half
+ * T13: Show real stick animation and stock half picture
  */
 
 import { decodeAcceptance, encodeHalf } from '../encoding';
@@ -9,6 +10,9 @@ import { startScanning } from '../scan';
 import type { TallyRecord, TallyHalf } from '../record-v2';
 import { openDB, STORE_STOCK_HALVES } from '../db';
 import { showQRFullscreen } from '../qr-display';
+import { drawHalfPicture } from '../draw-half';
+import { computeV2DrawingSeed } from '../draw-adapter';
+import { describeStickWithSeed, renderStick } from '../draw';
 
 let currentStockHalf: TallyHalf | null = null;
 
@@ -27,7 +31,7 @@ function showScanPrompt(root: HTMLElement): void {
   root.innerHTML = '';
   
   const container = document.createElement('div');
-  container.style.cssText = 'max-width: 600px; margin: 2rem auto; padding: 1rem;';
+  container.className = 'v2-container';
 
   const heading = document.createElement('h1');
   heading.textContent = 'Complete Stick';
@@ -41,14 +45,64 @@ function showScanPrompt(root: HTMLElement): void {
   scanBtn.className = 'btn-primary';
   scanBtn.style.marginTop = '2rem';
   scanBtn.textContent = 'Scan Acceptance QR';
+  scanBtn.id = 'btn-scan-acceptance';
   scanBtn.addEventListener('click', async () => {
     try {
+      const statusDiv = document.getElementById('scan-status');
+      if (statusDiv) statusDiv.textContent = 'Opening camera...';
       await startScanningForAcceptance(root);
     } catch (err) {
       showError(root, `Camera error: ${(err as Error).message}`);
     }
   });
   container.appendChild(scanBtn);
+
+  const statusDiv = document.createElement('div');
+  statusDiv.id = 'scan-status';
+  statusDiv.style.cssText = 'margin-top: 1rem; color: #a89070; min-height: 1.5rem;';
+  container.appendChild(statusDiv);
+
+  // Fallback: paste link
+  const fallbackHeading = document.createElement('h3');
+  fallbackHeading.textContent = 'Or paste the link instead';
+  fallbackHeading.style.marginTop = '2rem';
+  container.appendChild(fallbackHeading);
+
+  const pasteInput = document.createElement('textarea');
+  pasteInput.id = 'paste-acceptance';
+  pasteInput.placeholder = 'Paste acceptance URL or encoded data here';
+  pasteInput.style.cssText = 'width: 100%; min-height: 80px; padding: 0.5rem; font-family: monospace; font-size: 0.85rem; margin-top: 0.5rem;';
+  container.appendChild(pasteInput);
+
+  const loadBtn = document.createElement('button');
+  loadBtn.className = 'btn-secondary';
+  loadBtn.textContent = 'Load';
+  loadBtn.style.marginTop = '0.5rem';
+  loadBtn.id = 'btn-load-pasted';
+  loadBtn.addEventListener('click', async () => {
+    const input = (document.getElementById('paste-acceptance') as HTMLTextAreaElement).value.trim();
+    if (!input) {
+      showError(root, 'Please paste an acceptance link or data');
+      return;
+    }
+    
+    try {
+      let acceptanceEncoded = input;
+      if (input.startsWith('http') || input.startsWith('#')) {
+        const url = new URL(input.startsWith('#') ? `http://dummy${input}` : input);
+        const fragment = url.hash.slice(1);
+        if (!fragment.startsWith('a=')) {
+          showError(root, 'Invalid acceptance URL: missing "a=" fragment');
+          return;
+        }
+        acceptanceEncoded = fragment.slice(2);
+      }
+      await loadAcceptanceFromURL(root, acceptanceEncoded);
+    } catch (err) {
+      showError(root, `Failed to load: ${(err as Error).message}`);
+    }
+  });
+  container.appendChild(loadBtn);
 
   root.appendChild(container);
 }
@@ -189,10 +243,10 @@ async function loadAcceptanceFromURL(root: HTMLElement, acceptanceEncoded: strin
     await storeStockHalf(pending.recordId, stockHalf);
 
     // Show crack animation
-    await showCrackAnimation(root);
+    await showCrackAnimation(root, stockHalf);
 
     // Show completion message
-    showCompletionMessage(root);
+    await showCompletionMessage(root, stockHalf);
   } catch (err) {
     const errorMsg = (err as Error).message;
     showError(root, `Failed to complete stick: ${errorMsg}`);
@@ -236,123 +290,186 @@ async function storeStockHalf(recordId: string, stockHalf: TallyHalf): Promise<v
   });
 }
 
-async function showCrackAnimation(root: HTMLElement): Promise<void> {
-  // Clear root and show crack animation (reuse v1 effect)
+async function showCrackAnimation(root: HTMLElement, stockHalf: TallyHalf): Promise<void> {
   root.innerHTML = '';
   
   const container = document.createElement('div');
-  container.style.cssText = 'max-width: 600px; margin: 2rem auto; padding: 1rem; text-align: center;';
+  container.className = 'v2-container';
+  container.style.textAlign = 'center';
 
   const heading = document.createElement('h2');
   heading.textContent = '🪓 Splitting...';
   heading.style.cssText = 'font-size: 2rem; margin: 2rem 0;';
   container.appendChild(heading);
 
-  // Create canvas for crack animation
+  // Create canvas for the full stick
   const canvas = document.createElement('canvas');
-  canvas.width = 400;
-  canvas.height = 200;
+  canvas.width = 480;
+  canvas.height = 120;
   canvas.style.cssText = 'max-width: 100%; display: block; margin: 0 auto;';
+  canvas.id = 'crack-canvas';
   container.appendChild(canvas);
 
   root.appendChild(container);
 
-  // Simple crack animation (blade sweep)
+  // Draw the full stick
+  const seed = await computeV2DrawingSeed(stockHalf.record);
+  const geometry = describeStickWithSeed(stockHalf.record.offer.amount, seed);
+  renderStick(canvas, geometry, 'stock');
+
+  // Animate blade sweep across the stick
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#8b4513'; // wood color
-    ctx.fillRect(0, 80, 400, 40);
-    
-    // Animate blade sweep
     let x = 0;
     const animate = () => {
-      if (x >= 400) return;
+      if (x >= canvas.width) return;
       
-      ctx.fillStyle = '#333'; // blade
-      ctx.fillRect(x, 70, 4, 60);
-      x += 20;
+      // Draw blade
+      ctx.fillStyle = '#1a1a1a';
+      ctx.shadowColor = '#000';
+      ctx.shadowBlur = 10;
+      ctx.fillRect(x, 0, 4, canvas.height);
+      ctx.shadowBlur = 0;
       
-      if (x < 400) {
+      x += 15;
+      
+      if (x < canvas.width) {
         requestAnimationFrame(animate);
       }
     };
     animate();
   }
 
-  // Play crack sound (if available)
-  try {
-    const audio = new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBjaR1vTOfC0FKHzJ8N2RQQoVXrTp66hVFApGn+DyvmwhBjaR1vTOfC0FKHzJ8N2RQQoVXrTp66hVFApGn+DyvmwhBjaR');
-    audio.volume = 0.3;
-    await audio.play().catch(() => {}); // Ignore if audio fails
-  } catch {}
-
-  // Wait for animation to complete
-  await new Promise(resolve => setTimeout(resolve, 1000));
+  // Wait for animation
+  await new Promise(resolve => setTimeout(resolve, 2000));
 }
 
-function showCompletionMessage(root: HTMLElement): void {
+async function showCompletionMessage(root: HTMLElement, stockHalf: TallyHalf): Promise<void> {
   root.innerHTML = '';
 
   const container = document.createElement('div');
-  container.style.cssText = 'max-width: 600px; margin: 2rem auto; padding: 1rem;';
+  container.className = 'v2-container';
 
   const heading = document.createElement('h1');
   heading.textContent = '✓ Stick Complete';
   container.appendChild(heading);
 
   const message = document.createElement('p');
-  message.textContent = 'The tally stick has been split. Your stock half is stored securely.';
+  message.textContent = 'The tally stick has been split. Your stock half is stored securely on this device.';
   container.appendChild(message);
+
+  // Draw the stock half picture
+  const canvas = document.createElement('canvas');
+  canvas.id = 'stock-half-canvas';
+  canvas.style.cssText = 'max-width: 100%; display: block; margin: 1.5rem auto;';
+  container.appendChild(canvas);
+  
+  await drawHalfPicture(stockHalf, canvas);
+
+  // Button wrapper
+  const btnWrapper = document.createElement('div');
+  btnWrapper.className = 'btn-wrapper';
+  btnWrapper.style.marginTop = '1.5rem';
 
   // Show My Half button
   const showHalfBtn = document.createElement('button');
+  showHalfBtn.className = 'btn-primary';
   showHalfBtn.textContent = 'Show My Half (QR)';
-  showHalfBtn.style.cssText = 'padding: 1rem 2rem; margin: 1rem 0.5rem 1rem 0; font-size: 1rem; background: #2d4a2d; color: #4ade80;';
+  showHalfBtn.id = 'btn-show-half-qr';
   showHalfBtn.addEventListener('click', async () => {
     await showStockHalfQR();
   });
-  container.appendChild(showHalfBtn);
+  btnWrapper.appendChild(showHalfBtn);
 
-  const warning = document.createElement('p');
-  warning.textContent = '⚠️ Anyone who scans this gets your stock half';
-  warning.style.cssText = 'color: #888; font-size: 0.9rem; margin-top: 0.5rem;';
-  container.appendChild(warning);
-
-  // Go to Match button (existing code continues...)
-  const banner = document.createElement('div');
-  banner.className = 'banner ok';
-  banner.textContent = 'Both parties now have their halves. Use Match to verify later.';
-  container.appendChild(banner);
-
-  const actionsDiv = document.createElement('div');
-  actionsDiv.style.marginTop = '2rem';
-
+  // Go to Match button
   const matchBtn = document.createElement('button');
-  matchBtn.className = 'btn-primary';
-  matchBtn.style.marginRight = '1rem';
+  matchBtn.className = 'btn-secondary';
   matchBtn.textContent = 'Go to Match';
   matchBtn.addEventListener('click', () => {
     location.hash = '#match';
   });
-  actionsDiv.appendChild(matchBtn);
+  btnWrapper.appendChild(matchBtn);
 
+  // Seam mode button
+  const seamBtn = document.createElement('button');
+  seamBtn.className = 'btn-secondary';
+  seamBtn.textContent = 'Seam Mode';
+  seamBtn.id = 'btn-seam-mode';
+  seamBtn.addEventListener('click', () => {
+    enterSeamMode(stockHalf);
+  });
+  btnWrapper.appendChild(seamBtn);
+
+  // Forge Lab button
   const forgeBtn = document.createElement('button');
   forgeBtn.style.cssText = 'padding: 1rem 2rem; margin: 0 0.5rem; font-size: 1rem; background: #3a2a1a; color: #d97706;';
   forgeBtn.textContent = 'Visit Forge Lab';
   forgeBtn.addEventListener('click', () => {
     location.hash = '#forge';
   });
-  actionsDiv.appendChild(forgeBtn);
+  btnWrapper.appendChild(forgeBtn);
 
-  const homeLink = document.createElement('a');
-  homeLink.href = '#';
-  homeLink.style.cssText = 'color: var(--candle2); text-decoration: none; padding: 1rem;';
-  homeLink.textContent = '← Back to home';
-  actionsDiv.appendChild(homeLink);
+  container.appendChild(btnWrapper);
 
-  container.appendChild(actionsDiv);
+  const warning = document.createElement('p');
+  warning.textContent = '⚠️ Anyone who scans the QR gets your stock half';
+  warning.style.cssText = 'color: #888; font-size: 0.9rem; margin-top: 1rem; text-align: center;';
+  container.appendChild(warning);
 
   root.appendChild(container);
+}
+
+function enterSeamMode(half: TallyHalf): void {
+  const overlay = document.createElement('div');
+  overlay.style.cssText = `
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: #0a0a0a;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: ${half.role === 'stock' ? 'flex-start' : 'flex-end'};
+    padding: 0;
+  `;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 480;
+  canvas.height = 120;
+  canvas.style.cssText = `
+    width: 100%;
+    max-width: 100vw;
+    height: auto;
+  `;
+  
+  drawHalfPicture(half, canvas, { showCaption: false }).then(() => {
+    // Canvas drawn
+  });
+
+  overlay.appendChild(canvas);
+
+  const exitBtn = document.createElement('button');
+  exitBtn.textContent = 'Exit';
+  exitBtn.style.cssText = `
+    position: fixed;
+    top: 1rem;
+    right: 1rem;
+    padding: 0.5rem 1rem;
+    background: rgba(0, 0, 0, 0.8);
+    color: #f2e8d0;
+    border: 1px solid #5a3a1a;
+    border-radius: 4px;
+    cursor: pointer;
+    z-index: 10001;
+  `;
+  exitBtn.addEventListener('click', () => {
+    document.body.removeChild(overlay);
+  });
+  overlay.appendChild(exitBtn);
+
+  document.body.appendChild(overlay);
 }
 
 async function showStockHalfQR(): Promise<void> {
