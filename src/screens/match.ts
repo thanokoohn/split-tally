@@ -370,16 +370,27 @@ function showLoadMenu(role: 'stock' | 'foil'): void {
   // so say it plainly; the half link then opens this screen and verifies by itself.
   const hint = document.createElement('p');
   hint.textContent =
-    "Easiest: open your phone's normal camera, point it at the other phone's half QR, and tap the link. " +
+    "Scan below, or open your phone's normal camera, point it at the other phone's half QR, and tap the link. " +
     'It checks the match by itself. Open the link in the same browser you used here.';
   hint.style.cssText = 'padding: 0.75rem; margin: 0.5rem 0 1rem; background: #3a2a1a; border-radius: 4px; line-height: 1.5;';
   modal.appendChild(hint);
   
   const buttonCss = 'display: block; box-sizing: border-box; width: 100%; padding: 1rem; margin: 0.5rem 0; font-size: 1rem; text-align: center; cursor: pointer;';
   
+  // Scan inside the page
+  const scanBtn = document.createElement('button');
+  scanBtn.textContent = 'Scan with the camera';
+  scanBtn.className = 'btn-primary';
+  scanBtn.style.cssText = buttonCss;
+  scanBtn.addEventListener('click', () => {
+    document.body.removeChild(overlay);
+    startScanForHalf(role);
+  });
+  modal.appendChild(scanBtn);
+  
   // Same camera app, from inside the page: take one picture of the QR
   const photoLabel = document.createElement('label');
-  photoLabel.className = 'btn-primary';
+  photoLabel.className = 'btn-secondary';
   photoLabel.textContent = 'Take a picture of the QR';
   photoLabel.style.cssText = buttonCss;
   const photoInput = document.createElement('input');
@@ -410,17 +421,6 @@ function showLoadMenu(role: 'stock' | 'foil'): void {
   });
   modal.appendChild(photoLabel);
   modal.appendChild(photoStatus);
-  
-  // In-page live scan stays available, but some phones render it blurry
-  const scanBtn = document.createElement('button');
-  scanBtn.textContent = 'Live scan inside the page (blurry on some phones)';
-  scanBtn.className = 'btn-secondary';
-  scanBtn.style.cssText = buttonCss;
-  scanBtn.addEventListener('click', () => {
-    document.body.removeChild(overlay);
-    startScanForHalf(role);
-  });
-  modal.appendChild(scanBtn);
   
   // Load from device button
   const loadBtn = document.createElement('button');
@@ -534,7 +534,7 @@ async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
       stop();
       return;
     }
-    status.textContent = `Scanning (camera ${video.videoWidth}x${video.videoHeight})... hold about 25-30 cm away so it stays sharp`;
+    status.textContent = 'Scanning... hold about 20-30 cm away and keep still for a few seconds';
 
     const { data } = await result;
     if (closed) return;

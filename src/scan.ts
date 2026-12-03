@@ -103,35 +103,18 @@ async function scanVideo(
   });
 }
 
-const CAMERA_KEY = 'split-tally-camera';
-
-function savedCamera(): string | null {
-  try {
-    return localStorage.getItem(CAMERA_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function rememberCamera(id: string): void {
-  try {
-    localStorage.setItem(CAMERA_KEY, id);
-  } catch {
-    // private mode: the choice just is not remembered
-  }
-}
+const CAMERA_SIZE = { width: { ideal: 3840 }, height: { ideal: 2160 } };
 
 async function openCamera(deviceId: string | null): Promise<MediaStream> {
-  // High resolution: the default 640x480 is too coarse for dense QRs
-  const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  // Ask for the highest resolution: the default 640x480 is too coarse for dense QRs
   if (deviceId) {
     try {
-      return await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: deviceId }, ...size }, audio: false });
+      return await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: deviceId }, ...CAMERA_SIZE }, audio: false });
     } catch {
-      // the remembered camera is gone: fall back to any rear camera
+      // that lens cannot be opened: fall back to any rear camera
     }
   }
-  return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', ...size }, audio: false });
+  return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', ...CAMERA_SIZE }, audio: false });
 }
 
 async function rearCameras(): Promise<MediaDeviceInfo[]> {
@@ -144,15 +127,82 @@ function mainCamera(cameras: MediaDeviceInfo[]): MediaDeviceInfo | undefined {
   return cameras.find(c => /camera2? 0\b/i.test(c.label));
 }
 
-function tune(stream: MediaStream): void {
+// Each applyConstraints call replaces the previous set, so everything goes in ONE call.
+async function tune(stream: MediaStream): Promise<void> {
   const track = stream.getVideoTracks?.()[0];
-  if (!track) return;
-  track.applyConstraints?.({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {});
-  // Zoom in where supported, so the phone can stay far enough away to focus
-  const zoom = (track.getCapabilities?.() as { zoom?: { max: number } } | undefined)?.zoom;
-  if (zoom) {
-    track.applyConstraints({ advanced: [{ zoom: Math.min(2, zoom.max) } as MediaTrackConstraintSet] }).catch(() => {});
+  if (!track?.applyConstraints) return;
+  const caps = (track.getCapabilities?.() ?? {}) as { focusMode?: string[] };
+  if (!caps.focusMode?.includes('continuous')) return;
+  try {
+    await track.applyConstraints({
+      ...CAMERA_SIZE,
+      advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet],
+    });
+  } catch {
+    // keep the camera's own defaults
   }
+}
+
+interface PhotoStats {
+  taken: number;
+  last: string;
+}
+
+type ImageCaptureClass = new (track: MediaStreamTrack) => { takePhoto(): Promise<Blob> };
+
+function imageCaptureClass(): ImageCaptureClass | null {
+  const cls = (globalThis as unknown as { ImageCapture?: ImageCaptureClass }).ImageCapture;
+  return cls ?? null;
+}
+
+// Android Chrome can take a full-resolution still from the live camera, using the
+// camera's own autofocus. Much sharper than the video preview on some phones.
+function scanPhotos(
+  currentTrack: () => MediaStreamTrack | undefined,
+  isStopped: () => boolean,
+  stats: PhotoStats
+): Promise<ScanResult> {
+  return new Promise((resolve) => {
+    const Capture = imageCaptureClass();
+    if (!Capture) return;
+    const shoot = async () => {
+      if (isStopped()) return;
+      try {
+        const track = currentTrack();
+        if (track) {
+          const blob = await new Capture(track).takePhoto();
+          if (isStopped()) return;
+          stats.taken++;
+          stats.last = `${Math.round(blob.size / 1024)}KB`;
+          const found = await scanFromImage(new File([blob], 'frame.jpg', { type: blob.type }));
+          resolve(found);
+          return;
+        }
+      } catch (error) {
+        const message = (error as Error).message;
+        if (!message.includes('No QR code')) stats.last = message.slice(0, 40);
+      }
+      setTimeout(() => void shoot(), 1500);
+    };
+    setTimeout(() => void shoot(), 1500);
+  });
+}
+
+function describeCamera(video: HTMLVideoElement, stream: MediaStream, stats: PhotoStats): string {
+  const track = stream.getVideoTracks?.()[0];
+  const settings = (track?.getSettings?.() ?? {}) as { width?: number; height?: number; focusMode?: string; zoom?: number };
+  const caps = (track?.getCapabilities?.() ?? {}) as { focusMode?: string[] };
+  const agent = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const browser = /SamsungBrowser/.test(agent) ? 'Samsung Internet' : /CriOS|Chrome/.test(agent) ? 'Chrome' : /Safari/.test(agent) ? 'Safari' : 'other';
+  return [
+    `lens: ${track?.label || '?'}`,
+    `size: ${video.videoWidth}x${video.videoHeight}`,
+    `focus: ${settings.focusMode ?? '?'} of [${caps.focusMode?.join(',') ?? ''}]`,
+    `zoom: ${settings.zoom ?? '-'}`,
+    `reader: ${hasBarcodeDetector() ? 'native+jsQR' : 'jsQR'}`,
+    `photos: ${imageCaptureClass() ? `${stats.taken} ${stats.last}` : 'unsupported'}`,
+    browser,
+  ].join(' | ');
 }
 
 /**
@@ -168,14 +218,13 @@ export async function startScanning(
   const video = videoElement ?? document.createElement('video');
   
   try {
-    const saved = savedCamera();
-    let stream = await openCamera(saved);
+    let stream = await openCamera(null);
     
     // Labels are readable only after permission: switch to the main lens if the browser chose another
     const cameras = await rearCameras().catch(() => [] as MediaDeviceInfo[]);
     let currentId = stream.getVideoTracks?.()[0]?.getSettings?.().deviceId ?? '';
     const main = mainCamera(cameras);
-    if (!saved && main && main.deviceId !== currentId) {
+    if (main && main.deviceId !== currentId) {
       stream.getTracks().forEach(t => t.stop());
       stream = await openCamera(main.deviceId);
       currentId = main.deviceId;
@@ -184,16 +233,38 @@ export async function startScanning(
     video.srcObject = stream;
     video.setAttribute('playsinline', 'true'); // Required for iOS
     await video.play();
-    tune(stream);
+    await tune(stream);
     
     let stopped = false;
-    const result = scanVideo(video, options, () => stopped);
+    const stats: PhotoStats = { taken: 0, last: '' };
+    const readers = [scanVideo(video, options, () => stopped)];
+    if (video.parentElement) {
+      readers.push(scanPhotos(() => stream.getVideoTracks?.()[0], () => stopped, stats));
+    }
+    const result = Promise.race(readers);
+    
+    // Small on-screen camera report, so a phone that cannot read can be diagnosed
+    let report: HTMLElement | null = null;
+    let reportTimer: ReturnType<typeof setInterval> | undefined;
+    if (video.parentElement) {
+      report = document.createElement('p');
+      report.setAttribute('data-camera-report', 'true');
+      report.style.cssText = 'font-size: 11px; color: #a89070; margin: 0.25rem 0; word-break: break-word;';
+      video.insertAdjacentElement('afterend', report);
+      const update = () => {
+        if (report) report.textContent = describeCamera(video, stream, stats);
+      };
+      update();
+      reportTimer = setInterval(update, 1000);
+    }
     
     const stop = () => {
       stopped = true;
       stream.getTracks().forEach(track => track.stop());
       video.srcObject = null;
       switcher?.remove();
+      report?.remove();
+      clearInterval(reportTimer);
     };
     
     // Let the user step through the rear lenses if the picture stays blurry
@@ -216,10 +287,9 @@ export async function startScanning(
             return;
           }
           currentId = next.deviceId;
-          rememberCamera(currentId);
           video.srcObject = stream;
           await video.play();
-          tune(stream);
+          await tune(stream);
           switcher!.textContent = `Blurry? Switch camera (${cameras.indexOf(next) + 1}/${cameras.length})`;
         } catch (error) {
           options.onError?.(error as Error);
@@ -257,6 +327,8 @@ export async function scanFromImage(file: File): Promise<ScanResult> {
     }
     
     img.onload = async () => {
+      const release = () => URL.revokeObjectURL?.(img.src);
+      setTimeout(release, 30000);
       if (hasBarcodeDetector()) {
         try {
           const Cls = (window as unknown as { BarcodeDetector: new (o: { formats: string[] }) => { detect(i: ImageBitmapSource): Promise<Array<{ rawValue: string }>> } }).BarcodeDetector;
