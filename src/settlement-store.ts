@@ -9,7 +9,7 @@
 
 import { openDB, STORE_STOCK_HALVES, STORE_DEBTOR_HALVES } from './db';
 import { sha256 } from './crypto-v2';
-import type { TallyRecord, TallySettlement } from './record-v2';
+import type { TallyHalf, TallyRecord, TallySettlement } from './record-v2';
 import {
   bytesEqual,
   computeRecordHash,
@@ -33,7 +33,7 @@ export interface LocalRecord {
 
 interface StoredStock {
   recordId: string;
-  half: { record: RawRecord };
+  half: { record: RawRecord; secret?: ByteLike };
   settlement?: RawSettlement;
 }
 
@@ -110,6 +110,28 @@ export async function listLocalRecords(role: SettleRole): Promise<LocalRecord[]>
 export async function findLocalRecord(role: SettleRole, recordHash: ByteLike): Promise<LocalRecord | null> {
   const all = await listLocalRecords(role);
   return all.find(item => bytesEqual(item.recordHash, recordHash)) ?? null;
+}
+
+/**
+ * The half this phone holds for the stick with the given recordHash and role
+ * (creditor = stock half, debtor = foil half), or null. Used to open Match on one exact stick.
+ */
+export async function findLocalHalf(role: SettleRole, recordHash: ByteLike): Promise<TallyHalf | null> {
+  const rows = await readAll(storeName(role));
+  for (const row of rows) {
+    try {
+      const local = await toLocal(role, row);
+      if (!bytesEqual(local.recordHash, recordHash)) continue;
+      if (role === 'creditor') {
+        const secret = (row as StoredStock).half.secret;
+        return { record: local.record, role: 'stock', secret: secret ? Uint8Array.from(secret) : new Uint8Array(0) };
+      }
+      return { record: local.record, role: 'foil', secret: Uint8Array.from((row as StoredDebtor).foilSecret) };
+    } catch {
+      // A damaged row must not hide the others.
+    }
+  }
+  return null;
 }
 
 /** Save a settlement on the stored stick row. Existing fields are kept. */
