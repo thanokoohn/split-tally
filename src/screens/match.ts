@@ -35,7 +35,7 @@ export async function renderMatchScreen(root: HTMLElement): Promise<void> {
   root.innerHTML = `
     <div class="v2-container">
       <h1>Match</h1>
-      <p>Load two halves to verify they match.</p>
+      <p>Disagree later about what was owed? Bring both halves together. Only the original pair fits.</p>
       
       <div id="init-status" style="margin: 1rem 0; padding: 0.5rem; background: #1a1a1a; border-radius: 4px; min-height: 1.5rem; color: #a89070;">
         Loading...
@@ -158,7 +158,10 @@ async function showLoadResult(): Promise<void> {
   if (stockHalf && foilHalf) {
     await handleVerify();
   } else if (stockHalf || foilHalf) {
+    resultArea.querySelectorAll('[data-one-half]').forEach(n => n.remove());
     const note = document.createElement('p');
+    note.setAttribute('data-load-note', '');
+    note.setAttribute('data-one-half', '');
     note.textContent = 'One half received. This browser has no matching half yet: load the other one, or open this link in the browser you used to make or accept the stick.';
     note.style.cssText = 'padding: 1rem; background: #3a2a1a; border-radius: 4px;';
     resultArea.appendChild(note);
@@ -283,7 +286,12 @@ async function showMyHalfQR(): Promise<void> {
   }
 }
 
-async function loadHalfFromLink(encoded: string): Promise<void> {
+function clearLoadNotes(): void {
+  document.querySelectorAll('[data-load-note]').forEach(n => n.remove());
+}
+
+async function loadHalfFromLink(encoded: string, wanted?: 'stock' | 'foil'): Promise<void> {
+  clearLoadNotes();
   try {
     const half = await decodeHalf(encoded);
     const fingerprint = await computeFingerprint(half);
@@ -301,25 +309,26 @@ async function loadHalfFromLink(encoded: string): Promise<void> {
     const resultArea = document.getElementById('result-area');
     if (resultArea) {
       const msg = document.createElement('div');
+      msg.setAttribute('data-load-note', '');
       msg.style.padding = '1rem';
       msg.style.marginBottom = '1rem';
       msg.style.background = '#1a4d1a';
       msg.style.color = '#4ade80';
       msg.style.borderRadius = '4px';
-      msg.textContent = `✓ Loaded ${half.role} half from link (fingerprint: ${fingerprint})`;
+      const label = half.role === 'stock' ? 'Stock' : 'Foil';
+      msg.textContent = `✓ ${label} half loaded (fingerprint: ${fingerprint})`;
+      if (wanted && wanted !== half.role) {
+        msg.textContent += `. That QR was the ${label} half; the ${wanted === 'stock' ? 'Stock' : 'Foil'} half is on the other person's phone.`;
+        msg.style.background = '#3a2a1a';
+        msg.style.color = '#f5c842';
+      }
       resultArea.appendChild(msg);
-      
-      // Clear after 3 seconds
-      setTimeout(() => {
-        if (msg.parentNode) {
-          msg.parentNode.removeChild(msg);
-        }
-      }, 3000);
     }
   } catch (err) {
     const resultArea = document.getElementById('result-area');
     if (resultArea) {
       const errorDiv = document.createElement('div');
+      errorDiv.setAttribute('data-load-note', '');
       errorDiv.style.padding = '1rem';
       errorDiv.style.background = '#4d1a1a';
       errorDiv.style.color = '#f87171';
@@ -388,40 +397,6 @@ function showLoadMenu(role: 'stock' | 'foil'): void {
   });
   modal.appendChild(scanBtn);
   
-  // Same camera app, from inside the page: take one picture of the QR
-  const photoLabel = document.createElement('label');
-  photoLabel.className = 'btn-secondary';
-  photoLabel.textContent = 'Take a picture of the QR';
-  photoLabel.style.cssText = buttonCss;
-  const photoInput = document.createElement('input');
-  photoInput.type = 'file';
-  photoInput.accept = 'image/*';
-  photoInput.setAttribute('capture', 'environment');
-  photoInput.style.display = 'none';
-  photoLabel.appendChild(photoInput);
-  const photoStatus = document.createElement('p');
-  photoInput.addEventListener('change', async () => {
-    const file = photoInput.files?.[0];
-    if (!file) return;
-    photoStatus.textContent = 'Reading picture...';
-    try {
-      const { data } = await scanFromImage(file);
-      const at = data.indexOf('#h=');
-      if (at < 0) {
-        photoStatus.textContent = 'That is not a half QR. Try again.';
-      } else {
-        overlay.remove();
-        await loadHalfFromLink(data.slice(at + 3));
-        await showLoadResult();
-      }
-    } catch (err) {
-      photoStatus.textContent = `Could not read the picture: ${err instanceof Error ? err.message : 'Unknown error'}`;
-    }
-    photoInput.value = '';
-  });
-  modal.appendChild(photoLabel);
-  modal.appendChild(photoStatus);
-  
   // Load from device button
   const loadBtn = document.createElement('button');
   loadBtn.textContent = 'Load from This Device';
@@ -456,7 +431,7 @@ function showLoadMenu(role: 'stock' | 'foil'): void {
   document.body.appendChild(overlay);
 }
 
-async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
+async function startScanForHalf(role: 'stock' | 'foil'): Promise<void> {
   // The camera preview must be on screen: without it the user cannot aim.
   const overlay = document.createElement('div');
   overlay.setAttribute('data-qr-overlay', 'scan');
@@ -491,11 +466,11 @@ async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
     overlay.remove();
     window.removeEventListener('hashchange', close);
   };
-  // Fallback: the phone's own camera app focuses far better than the browser preview
+  // Fallback for phones without automatic still capture
   const photoLabel = document.createElement('label');
-  photoLabel.className = 'btn-primary';
+  photoLabel.className = 'btn-secondary';
   photoLabel.style.cssText = 'display: inline-block; margin-bottom: 0.75rem; cursor: pointer;';
-  photoLabel.textContent = 'Blurry? Take a photo instead';
+  photoLabel.textContent = 'Camera trouble? Take a photo instead';
   const photoInput = document.createElement('input');
   photoInput.type = 'file';
   photoInput.accept = 'image/*';
@@ -515,7 +490,7 @@ async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
         return;
       }
       close();
-      await loadHalfFromLink(data.slice(at + 3));
+      await loadHalfFromLink(data.slice(at + 3), role);
       await showLoadResult();
     } catch (err) {
       status.textContent = `Could not read the photo: ${err instanceof Error ? err.message : 'Unknown error'}`;
@@ -545,7 +520,7 @@ async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
       return;
     }
     close();
-    await loadHalfFromLink(data.slice(at + 3));
+    await loadHalfFromLink(data.slice(at + 3), role);
     await showLoadResult();
   } catch (err) {
     if (closed) return;
@@ -716,6 +691,7 @@ async function handleVerify(): Promise<void> {
       banner.style.color = '#4ade80';
       banner.textContent = '✓ Verified';
       resultArea.appendChild(banner);
+      resultArea.appendChild(describeAgreement(stockHalf));
 
       // Render canvases and animate
       await renderVerifiedMatch();
@@ -744,6 +720,26 @@ async function handleVerify(): Promise<void> {
     errorDiv.textContent = `Error: ${err instanceof Error ? err.message : 'Unknown error'}`;
     resultArea.appendChild(errorDiv);
   }
+}
+
+// Plain-language meaning of a successful match
+function describeAgreement(half: TallyHalf): HTMLElement {
+  const o = half.record.offer;
+  const date = new Date(o.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const box = document.createElement('div');
+  box.setAttribute('data-agreement', '');
+  box.style.cssText = 'padding: 1rem; background: #1a1a1a; border: 1px solid #5a3a1a; border-radius: 4px; line-height: 1.6;';
+  const main = document.createElement('p');
+  main.style.cssText = 'font-size: 1.15rem; color: #fce98a; margin: 0 0 0.5rem;';
+  main.textContent = `${o.debtor} owes ${o.creditor} ${o.amount} ${o.currency} for "${o.memo}", agreed on ${date}.`;
+  const proof = document.createElement('p');
+  proof.style.margin = '0 0 0.5rem';
+  proof.textContent = 'Both signatures are valid and the two halves fit: the amount, memo and date are what both sides signed.';
+  const limit = document.createElement('p');
+  limit.style.cssText = 'margin: 0; color: #888; font-size: 0.85rem;';
+  limit.textContent = 'It does not prove payment, and nicknames are not verified identities.';
+  box.append(main, proof, limit);
+  return box;
 }
 
 async function renderVerifiedMatch(): Promise<void> {

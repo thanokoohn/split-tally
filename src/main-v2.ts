@@ -104,6 +104,15 @@ function renderTopbar(): void {
 
   wrapper.appendChild(nav);
   topbar.appendChild(wrapper);
+
+  // Chat-app browsers keep their own storage, so a half saved in Chrome or Safari is missing there
+  if (/KAKAOTALK/i.test(navigator.userAgent)) {
+    const warn = document.createElement('a');
+    warn.href = `kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}`;
+    warn.textContent = 'You are inside KakaoTalk. Tap to open in your normal browser, where your half is saved.';
+    warn.style.cssText = 'display: block; padding: 0.75rem 1rem; background: #f5c842; color: #1a1005; font-weight: bold; text-align: center;';
+    topbar.appendChild(warn);
+  }
 }
 
 // Router
