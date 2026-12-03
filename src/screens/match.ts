@@ -424,7 +424,7 @@ async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
     'flex-direction: column; align-items: center; justify-content: center; padding: 1rem; text-align: center;';
 
   const title = document.createElement('p');
-  title.textContent = "Point the camera at the other phone's half QR";
+  title.textContent = "Point the camera at the other phone's half QR. Your phone's own camera app also works: scan, then tap the link.";
   overlay.appendChild(title);
 
   const video = document.createElement('video');

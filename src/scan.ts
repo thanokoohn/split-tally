@@ -103,6 +103,58 @@ async function scanVideo(
   });
 }
 
+const CAMERA_KEY = 'split-tally-camera';
+
+function savedCamera(): string | null {
+  try {
+    return localStorage.getItem(CAMERA_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberCamera(id: string): void {
+  try {
+    localStorage.setItem(CAMERA_KEY, id);
+  } catch {
+    // private mode: the choice just is not remembered
+  }
+}
+
+async function openCamera(deviceId: string | null): Promise<MediaStream> {
+  // High resolution: the default 640x480 is too coarse for dense QRs
+  const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  if (deviceId) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: deviceId }, ...size }, audio: false });
+    } catch {
+      // the remembered camera is gone: fall back to any rear camera
+    }
+  }
+  return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', ...size }, audio: false });
+}
+
+async function rearCameras(): Promise<MediaDeviceInfo[]> {
+  const all = (await navigator.mediaDevices.enumerateDevices?.()) ?? [];
+  return all.filter(d => d.kind === 'videoinput' && /back|rear|environment|후면/i.test(d.label));
+}
+
+// Android labels read "camera2 0, facing back"; number 0 is the main lens with autofocus.
+function mainCamera(cameras: MediaDeviceInfo[]): MediaDeviceInfo | undefined {
+  return cameras.find(c => /camera2? 0\b/i.test(c.label));
+}
+
+function tune(stream: MediaStream): void {
+  const track = stream.getVideoTracks?.()[0];
+  if (!track) return;
+  track.applyConstraints?.({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {});
+  // Zoom in where supported, so the phone can stay far enough away to focus
+  const zoom = (track.getCapabilities?.() as { zoom?: { max: number } } | undefined)?.zoom;
+  if (zoom) {
+    track.applyConstraints({ advanced: [{ zoom: Math.min(2, zoom.max) } as MediaTrackConstraintSet] }).catch(() => {});
+  }
+}
+
 /**
  * Start camera stream and scan for QR code
  * @param videoElement Optional video element to use (creates one if not provided)
@@ -116,25 +168,23 @@ export async function startScanning(
   const video = videoElement ?? document.createElement('video');
   
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      // Rear camera at high resolution: the default 640x480 is too coarse for dense QRs
-      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
-      audio: false,
-    });
+    const saved = savedCamera();
+    let stream = await openCamera(saved);
+    
+    // Labels are readable only after permission: switch to the main lens if the browser chose another
+    const cameras = await rearCameras().catch(() => [] as MediaDeviceInfo[]);
+    let currentId = stream.getVideoTracks?.()[0]?.getSettings?.().deviceId ?? '';
+    const main = mainCamera(cameras);
+    if (!saved && main && main.deviceId !== currentId) {
+      stream.getTracks().forEach(t => t.stop());
+      stream = await openCamera(main.deviceId);
+      currentId = main.deviceId;
+    }
     
     video.srcObject = stream;
     video.setAttribute('playsinline', 'true'); // Required for iOS
     await video.play();
-    
-    // Ask for continuous focus where the camera supports it
-    const track = stream.getVideoTracks?.()[0];
-    track?.applyConstraints?.({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {});
-    
-    // Zoom in where supported, so the phone can stay far enough away to focus
-    const zoom = (track?.getCapabilities?.() as { zoom?: { max: number } } | undefined)?.zoom;
-    if (zoom) {
-      track!.applyConstraints({ advanced: [{ zoom: Math.min(2, zoom.max) } as MediaTrackConstraintSet] }).catch(() => {});
-    }
+    tune(stream);
     
     let stopped = false;
     const result = scanVideo(video, options, () => stopped);
@@ -143,7 +193,42 @@ export async function startScanning(
       stopped = true;
       stream.getTracks().forEach(track => track.stop());
       video.srcObject = null;
+      switcher?.remove();
     };
+    
+    // Let the user step through the rear lenses if the picture stays blurry
+    let switcher: HTMLButtonElement | null = null;
+    if (cameras.length > 1 && video.parentElement) {
+      switcher = document.createElement('button');
+      switcher.type = 'button';
+      switcher.className = 'btn-secondary';
+      switcher.style.margin = '0.5rem';
+      switcher.textContent = 'Blurry? Switch camera';
+      switcher.addEventListener('click', async () => {
+        const index = cameras.findIndex(c => c.deviceId === currentId);
+        const next = cameras[(index + 1) % cameras.length];
+        switcher!.disabled = true;
+        try {
+          stream.getTracks().forEach(t => t.stop());
+          stream = await openCamera(next.deviceId);
+          if (stopped) {
+            stream.getTracks().forEach(t => t.stop());
+            return;
+          }
+          currentId = next.deviceId;
+          rememberCamera(currentId);
+          video.srcObject = stream;
+          await video.play();
+          tune(stream);
+          switcher!.textContent = `Blurry? Switch camera (${cameras.indexOf(next) + 1}/${cameras.length})`;
+        } catch (error) {
+          options.onError?.(error as Error);
+        } finally {
+          if (switcher) switcher.disabled = false;
+        }
+      });
+      video.insertAdjacentElement('afterend', switcher);
+    }
     
     // Auto-stop when scan completes
     result.then(stop, stop);
