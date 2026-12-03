@@ -131,6 +131,65 @@ export async function describeStick(record: TallyRecord): Promise<StickGeometry>
   return { seed, grainLines, notches, splitPath, barkJitter, stickWidth: STICK_WIDTH, stickHeight: STICK_HEIGHT };
 }
 
+/**
+ * describeStickWithSeed — Generate stick geometry with a custom seed.
+ * Used by the v2 adapter to provide a deterministic seed from v2 records.
+ */
+export function describeStickWithSeed(amount: number, seed: Uint8Array): StickGeometry {
+  const next = seedPRNG(seed);
+
+  // Grain lines
+  const lineCount = 12 + Math.floor(next() * 7);
+  const grainLines: GrainLine[] = [];
+  for (let i = 0; i < lineCount; i++) {
+    grainLines.push({
+      y:          rngRange(next, 0.08, 0.92),
+      amplitude:  rngRange(next, 1.5, 7),
+      wavelength: rngRange(next, 40, 130),
+      opacity:    rngRange(next, 0.03, 0.10),
+    });
+  }
+
+  // Notches — with scaling to fit
+  const seq = calcNotches(amount);
+  const denominations: Array<1000 | 100 | 20 | 1> = [
+    ...Array<1000>(seq.palms).fill(1000),
+    ...Array<100>(seq.thumbs).fill(100),
+    ...Array<20>(seq.fingers).fill(20),
+    ...Array<1>(seq.barleycorns).fill(1),
+  ];
+
+  const availableWidth = STICK_WIDTH - NOTCH_MARGIN * 2;
+  const rawSpan =
+    denominations.reduce((s, d) => s + NOTCH_WIDTHS[d], 0) +
+    Math.max(0, denominations.length - 1) * NOTCH_GAP;
+  const scale = rawSpan > availableWidth ? availableWidth / rawSpan : 1;
+
+  const scaledGap = NOTCH_GAP * scale;
+  const notches: Notch[] = [];
+  let cursorX = NOTCH_MARGIN;
+  for (const denom of denominations) {
+    const scaledWidth = NOTCH_WIDTHS[denom] * scale;
+    const jitter = rngRange(next, -1, 1) * scale;
+    notches.push({ x: cursorX + jitter, width: scaledWidth, depth: NOTCH_DEPTH, denomination: denom });
+    cursorX += scaledWidth + scaledGap;
+  }
+
+  // Split path
+  const splitPath: number[] = [];
+  for (let i = 0; i < 100; i++) {
+    splitPath.push(rngRange(next, -10, 10));
+  }
+
+  // Bark edge jitter (60 values, top+bottom share the same array)
+  const barkJitter: number[] = [];
+  for (let i = 0; i < 60; i++) {
+    barkJitter.push(rngRange(next, -1.5, 1.5));
+  }
+
+  return { seed, grainLines, notches, splitPath, barkJitter, stickWidth: STICK_WIDTH, stickHeight: STICK_HEIGHT };
+}
+
 // ── renderStick ────────────────────────────────────────────────────────────
 
 /**

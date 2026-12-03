@@ -1,0 +1,737 @@
+/**
+ * Match screen - T9B: Load halves, verify, animate, seam mode
+ */
+
+import { matchHalves } from '../match-v2';
+import { openDB, STORE_STOCK_HALVES, STORE_DEBTOR_HALVES } from '../db';
+import type { TallyHalf } from '../record-v2';
+import { encodeHalf, decodeHalf } from '../encoding';
+import { computeV2DrawingSeed } from '../draw-adapter';
+import { describeStickWithSeed, renderStick, type StickGeometry } from '../draw';
+import { showQRFullscreen } from '../qr-display';
+import { startScanning } from '../scan';
+
+let stockHalf: TallyHalf | null = null;
+let foilHalf: TallyHalf | null = null;
+let isInSeamMode = false;
+let myHalf: TallyHalf | null = null; // The half stored on THIS device
+let stockFingerprint: string | null = null;
+let foilFingerprint: string | null = null;
+let qrOverlayOpen = false;
+
+// Close any QR overlay when route changes
+if (typeof window !== 'undefined') {
+  window.addEventListener('hashchange', () => {
+    const overlay = document.querySelector('[data-qr-overlay]');
+    if (overlay && overlay.parentNode) {
+      overlay.parentNode.removeChild(overlay);
+      qrOverlayOpen = false;
+    }
+  });
+}
+
+export async function renderMatchScreen(root: HTMLElement): Promise<void> {
+  root.innerHTML = `
+    <div style="max-width: 600px; margin: 2rem auto; padding: 1rem;">
+      <h1>Match</h1>
+      <p>Load two halves to verify they match.</p>
+      
+      <div id="my-half-section" style="margin: 2rem 0; display: none;">
+        <button id="btn-show-my-half" style="padding: 0.75rem 1.5rem; background: #2d4a2d; color: #4ade80;">
+          Show My Half (QR)
+        </button>
+        <p style="color: #888; font-size: 0.9rem; margin-top: 0.5rem;">
+          ⚠️ Anyone who scans this gets this half
+        </p>
+      </div>
+      
+      <div id="load-section" style="margin: 2rem 0;">
+        <h2>Load Halves</h2>
+        <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0;">
+          <button id="btn-load-stock" style="padding: 0.75rem 1.5rem;">Load Stock Half</button>
+          <button id="btn-load-foil" style="padding: 0.75rem 1.5rem;">Load Foil Half</button>
+        </div>
+        
+        <div id="loaded-info" style="margin: 1rem 0; padding: 1rem; background: #1a1a1a; border-radius: 4px;">
+          <div id="stock-status">Stock: Not loaded</div>
+          <div id="foil-status">Foil: Not loaded</div>
+        </div>
+      </div>
+      
+      <div id="verify-section" style="margin: 2rem 0;">
+        <button id="btn-verify" disabled style="padding: 1rem 2rem; font-size: 1rem;">Verify</button>
+      </div>
+      
+      <div id="result-area"></div>
+    </div>
+  `;
+
+  // Check if we arrived via #h= link
+  const hash = location.hash;
+  if (hash.startsWith('#h=')) {
+    const encoded = hash.slice(3);
+    await loadHalfFromLink(encoded);
+  }
+
+  // Try to auto-load MY half from IndexedDB (only fills empty slots)
+  await autoLoadMyHalf();
+
+  // Set up event listeners
+  document.getElementById('btn-show-my-half')!.addEventListener('click', showMyHalfQR);
+  document.getElementById('btn-load-stock')!.addEventListener('click', () => showLoadMenu('stock'));
+  document.getElementById('btn-load-foil')!.addEventListener('click', () => showLoadMenu('foil'));
+  document.getElementById('btn-verify')!.addEventListener('click', handleVerify);
+
+  updateUI();
+}
+
+async function autoLoadMyHalf(): Promise<void> {
+  try {
+    const db = await openDB();
+
+    // Try to load stock half (I am the creditor) - only if stock slot is empty
+    if (!stockHalf) {
+      const stockTx = db.transaction(STORE_STOCK_HALVES, 'readonly');
+      const stockStore = stockTx.objectStore(STORE_STOCK_HALVES);
+      const stockRequest = stockStore.getAll();
+      
+      await new Promise<void>((resolve, reject) => {
+        stockRequest.onsuccess = () => {
+          const halves = stockRequest.result;
+          if (halves && halves.length > 0) {
+            // Take the most recent
+            const data = halves[halves.length - 1];
+            myHalf = data.half;
+            stockHalf = data.half;
+            
+            // Show "Show My Half" button
+            const myHalfSection = document.getElementById('my-half-section');
+            if (myHalfSection) {
+              myHalfSection.style.display = 'block';
+            }
+          }
+          resolve();
+        };
+        stockRequest.onerror = () => reject(stockRequest.error);
+      });
+    }
+
+    // If no stock, try to load foil half (I am the debtor) - only if foil slot is empty
+    if (!myHalf && !foilHalf) {
+      const foilTx = db.transaction(STORE_DEBTOR_HALVES, 'readonly');
+      const foilStore = foilTx.objectStore(STORE_DEBTOR_HALVES);
+      const foilRequest = foilStore.getAll();
+      
+      await new Promise<void>(async (resolve, reject) => {
+        foilRequest.onsuccess = async () => {
+          const halves = foilRequest.result;
+          if (halves && halves.length > 0) {
+            // Build TallyHalf from stored data
+            const data = halves[halves.length - 1];
+            const { sha256: sha256Fn } = await import('../crypto-v2');
+            myHalf = {
+              record: {
+                offer: data.offer,
+                debtorPublicKey: data.debtorPublicKey,
+                foilHash: data.foilHash || await sha256Fn(data.foilSecret),
+                acceptanceSignature: data.acceptanceSignature,
+              },
+              role: 'foil',
+              secret: data.foilSecret,
+            };
+            foilHalf = myHalf;
+            
+            // Show "Show My Half" button
+            const myHalfSection = document.getElementById('my-half-section');
+            if (myHalfSection) {
+              myHalfSection.style.display = 'block';
+            }
+          }
+          resolve();
+        };
+        foilRequest.onerror = () => reject(foilRequest.error);
+      });
+    }
+
+    // Compute fingerprints for loaded halves
+    if (stockHalf) {
+      stockFingerprint = await computeFingerprint(stockHalf);
+    }
+    if (foilHalf) {
+      foilFingerprint = await computeFingerprint(foilHalf);
+    }
+  } catch (err) {
+    console.error('Failed to auto-load my half:', err);
+  }
+}
+
+async function computeFingerprint(half: TallyHalf): Promise<string> {
+  const seed = await computeV2DrawingSeed(half.record);
+  // Convert first 4 bytes to hex
+  const hex = Array.from(seed.slice(0, 4))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+  return hex;
+}
+
+async function showMyHalfQR(): Promise<void> {
+  if (!myHalf || qrOverlayOpen) return;
+
+  try {
+    qrOverlayOpen = true;
+    const encoded = await encodeHalf(myHalf);
+    const url = `${location.origin}${location.pathname}#h=${encoded}`;
+    
+    await showQRFullscreen(url, {
+      title: `My ${myHalf.role === 'stock' ? 'Stock' : 'Foil'} Half`,
+      subtitle: 'Other person scans this to load your half',
+    });
+    qrOverlayOpen = false;
+  } catch (err) {
+    qrOverlayOpen = false;
+    alert(`Error generating QR: ${err instanceof Error ? err.message : 'Unknown error'}`);
+  }
+}
+
+async function loadHalfFromLink(encoded: string): Promise<void> {
+  try {
+    const half = await decodeHalf(encoded);
+    const fingerprint = await computeFingerprint(half);
+    
+    // Assign to the appropriate slot
+    if (half.role === 'stock') {
+      stockHalf = half;
+      stockFingerprint = fingerprint;
+    } else {
+      foilHalf = half;
+      foilFingerprint = fingerprint;
+    }
+    
+    // Show success message
+    const resultArea = document.getElementById('result-area');
+    if (resultArea) {
+      const msg = document.createElement('div');
+      msg.style.padding = '1rem';
+      msg.style.marginBottom = '1rem';
+      msg.style.background = '#1a4d1a';
+      msg.style.color = '#4ade80';
+      msg.style.borderRadius = '4px';
+      msg.textContent = `✓ Loaded ${half.role} half from link (fingerprint: ${fingerprint})`;
+      resultArea.appendChild(msg);
+      
+      // Clear after 3 seconds
+      setTimeout(() => {
+        if (msg.parentNode) {
+          msg.parentNode.removeChild(msg);
+        }
+      }, 3000);
+    }
+  } catch (err) {
+    const resultArea = document.getElementById('result-area');
+    if (resultArea) {
+      const errorDiv = document.createElement('div');
+      errorDiv.style.padding = '1rem';
+      errorDiv.style.background = '#4d1a1a';
+      errorDiv.style.color = '#f87171';
+      errorDiv.style.borderRadius = '4px';
+      
+      // Safe text rendering
+      const errorText = document.createTextNode(
+        `Error loading half: ${err instanceof Error ? err.message : 'Invalid or tampered link'}`
+      );
+      errorDiv.appendChild(errorText);
+      resultArea.appendChild(errorDiv);
+    }
+  }
+}
+
+function showLoadMenu(role: 'stock' | 'foil'): void {
+  // Create modal overlay
+  const overlay = document.createElement('div');
+  overlay.style.cssText = `
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.9);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  `;
+  
+  const modal = document.createElement('div');
+  modal.style.cssText = `
+    background: #1a1a1a;
+    border-radius: 8px;
+    padding: 2rem;
+    max-width: 400px;
+    width: 100%;
+  `;
+  
+  const title = document.createElement('h2');
+  title.textContent = `Load ${role === 'stock' ? 'Stock' : 'Foil'} Half`;
+  title.style.marginTop = '0';
+  modal.appendChild(title);
+  
+  // Scan QR button
+  const scanBtn = document.createElement('button');
+  scanBtn.textContent = 'Scan QR Code';
+  scanBtn.style.cssText = `
+    width: 100%;
+    padding: 1rem;
+    margin: 0.5rem 0;
+    font-size: 1rem;
+  `;
+  scanBtn.addEventListener('click', () => {
+    document.body.removeChild(overlay);
+    startScanForHalf(role);
+  });
+  modal.appendChild(scanBtn);
+  
+  // Load from device button
+  const loadBtn = document.createElement('button');
+  loadBtn.textContent = 'Load from This Device';
+  loadBtn.style.cssText = `
+    width: 100%;
+    padding: 1rem;
+    margin: 0.5rem 0;
+    font-size: 1rem;
+  `;
+  loadBtn.addEventListener('click', async () => {
+    document.body.removeChild(overlay);
+    await loadFromDevice(role);
+  });
+  modal.appendChild(loadBtn);
+  
+  // Cancel button
+  const cancelBtn = document.createElement('button');
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.style.cssText = `
+    width: 100%;
+    padding: 1rem;
+    margin: 0.5rem 0;
+    font-size: 1rem;
+    background: #333;
+  `;
+  cancelBtn.addEventListener('click', () => {
+    document.body.removeChild(overlay);
+  });
+  modal.appendChild(cancelBtn);
+  
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+}
+
+async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
+  try {
+    const { result, stop } = await startScanning();
+    
+    result.then(
+      async (scanResult) => {
+        stop();
+        
+        const data = scanResult.data;
+        
+        // Check if it's a half link
+        if (data.startsWith(`${location.origin}${location.pathname}#h=`)) {
+          const encoded = data.split('#h=')[1];
+          await loadHalfFromLink(encoded);
+        } else if (data.startsWith('#h=')) {
+          const encoded = data.slice(3);
+          await loadHalfFromLink(encoded);
+        } else {
+          alert('Not a valid half QR code');
+        }
+        
+        updateUI();
+      },
+      (error) => {
+        stop();
+        alert(`Scan error: ${error.message}`);
+      }
+    );
+  } catch (err) {
+    alert(`Failed to start camera: ${err instanceof Error ? err.message : 'Unknown error'}`);
+  }
+}
+
+async function loadFromDevice(role: 'stock' | 'foil'): Promise<void> {
+  try {
+    const db = await openDB();
+    
+    if (role === 'stock') {
+      const tx = db.transaction(STORE_STOCK_HALVES, 'readonly');
+      const store = tx.objectStore(STORE_STOCK_HALVES);
+      const request = store.getAll();
+      
+      await new Promise<void>((resolve, reject) => {
+        request.onsuccess = async () => {
+          const halves = request.result;
+          if (halves && halves.length > 0) {
+            // Show selection if multiple, otherwise just load the one
+            if (halves.length === 1) {
+              stockHalf = halves[0].half;
+              if (stockHalf) {
+                stockFingerprint = await computeFingerprint(stockHalf);
+              }
+              updateUI();
+              resolve();
+            } else {
+              // For now, take the most recent
+              stockHalf = halves[halves.length - 1].half;
+              if (stockHalf) {
+                stockFingerprint = await computeFingerprint(stockHalf);
+              }
+              updateUI();
+              resolve();
+            }
+          } else {
+            alert('No stock half stored on this device');
+            resolve();
+          }
+        };
+        request.onerror = () => reject(request.error);
+      });
+    } else {
+      const tx = db.transaction(STORE_DEBTOR_HALVES, 'readonly');
+      const store = tx.objectStore(STORE_DEBTOR_HALVES);
+      const request = store.getAll();
+      
+      await new Promise<void>(async (resolve, reject) => {
+        request.onsuccess = async () => {
+          const halves = request.result;
+          if (halves && halves.length > 0) {
+            // Build TallyHalf from stored data
+            const data = halves[halves.length - 1];
+            const { sha256: sha256Fn } = await import('../crypto-v2');
+            foilHalf = {
+              record: {
+                offer: data.offer,
+                debtorPublicKey: data.debtorPublicKey,
+                foilHash: data.foilHash || await sha256Fn(data.foilSecret),
+                acceptanceSignature: data.acceptanceSignature,
+              },
+              role: 'foil',
+              secret: data.foilSecret,
+            };
+            foilFingerprint = await computeFingerprint(foilHalf);
+            updateUI();
+            resolve();
+          } else {
+            alert('No foil half stored on this device');
+            resolve();
+          }
+        };
+        request.onerror = () => reject(request.error);
+      });
+    }
+  } catch (err) {
+    alert(`Error loading from device: ${err instanceof Error ? err.message : 'Unknown error'}`);
+  }
+}
+
+function updateUI(): void {
+  const stockStatus = document.getElementById('stock-status');
+  const foilStatus = document.getElementById('foil-status');
+  const verifyBtn = document.getElementById('btn-verify') as HTMLButtonElement;
+
+  if (stockStatus) {
+    if (stockHalf) {
+      const amount = stockHalf.record.offer.amount;
+      const memo = stockHalf.record.offer.memo;
+      const fp = stockFingerprint || '?';
+      stockStatus.textContent = `Stock: Loaded (${amount} ${stockHalf.record.offer.currency} - ${memo}) [${fp}]`;
+    } else {
+      stockStatus.textContent = 'Stock: Not loaded';
+    }
+  }
+
+  if (foilStatus) {
+    if (foilHalf) {
+      const amount = foilHalf.record.offer.amount;
+      const memo = foilHalf.record.offer.memo;
+      const fp = foilFingerprint || '?';
+      foilStatus.textContent = `Foil: Loaded (${amount} ${foilHalf.record.offer.currency} - ${memo}) [${fp}]`;
+    } else {
+      foilStatus.textContent = 'Foil: Not loaded';
+    }
+  }
+
+  if (verifyBtn) {
+    verifyBtn.disabled = !(stockHalf && foilHalf);
+  }
+}
+
+async function handleVerify(): Promise<void> {
+  if (!stockHalf || !foilHalf) return;
+
+  const resultArea = document.getElementById('result-area')!;
+  resultArea.innerHTML = '<p>Verifying...</p>';
+
+  try {
+    const result = await matchHalves(stockHalf, foilHalf);
+
+    // Clear result area
+    resultArea.innerHTML = '';
+
+    // Show result banner
+    const banner = document.createElement('div');
+    banner.style.padding = '1rem';
+    banner.style.marginBottom = '1rem';
+    banner.style.borderRadius = '4px';
+    banner.style.fontSize = '1.1rem';
+    banner.style.fontWeight = 'bold';
+
+    if (result.success) {
+      banner.style.background = '#1a4d1a';
+      banner.style.color = '#4ade80';
+      banner.textContent = '✓ Verified';
+      resultArea.appendChild(banner);
+
+      // Render canvases and animate
+      await renderVerifiedMatch();
+    } else {
+      banner.style.background = '#4d1a1a';
+      banner.style.color = '#f87171';
+      
+      // Use plain text for step number and reason (XSS safety)
+      const stepText = document.createTextNode(`✗ Not a match, step ${result.step}: `);
+      const reasonText = document.createTextNode(result.reason);
+      banner.appendChild(stepText);
+      banner.appendChild(reasonText);
+      
+      resultArea.appendChild(banner);
+
+      // Render misaligned halves
+      await renderMismatchedHalves();
+    }
+  } catch (err) {
+    resultArea.innerHTML = '';
+    const errorDiv = document.createElement('div');
+    errorDiv.style.padding = '1rem';
+    errorDiv.style.background = '#4d1a1a';
+    errorDiv.style.color = '#f87171';
+    errorDiv.style.borderRadius = '4px';
+    errorDiv.textContent = `Error: ${err instanceof Error ? err.message : 'Unknown error'}`;
+    resultArea.appendChild(errorDiv);
+  }
+}
+
+async function renderVerifiedMatch(): Promise<void> {
+  if (!stockHalf || !foilHalf) return;
+
+  const resultArea = document.getElementById('result-area')!;
+
+  // Generate geometry for both halves using v2 adapter
+  const seed = await computeV2DrawingSeed(stockHalf.record);
+  const geometry = describeStickWithSeed(stockHalf.record.offer.amount, seed);
+
+  // Create canvas container for snap animation
+  const canvasContainer = document.createElement('div');
+  canvasContainer.style.position = 'relative';
+  canvasContainer.style.margin = '2rem auto';
+  canvasContainer.style.maxWidth = '480px';
+  canvasContainer.style.width = '100%';
+
+  // Stock canvas (top)
+  const stockCanvas = document.createElement('canvas');
+  stockCanvas.width = 480;
+  stockCanvas.height = 120;
+  stockCanvas.style.display = 'block';
+  stockCanvas.style.width = '100%';
+  stockCanvas.style.height = 'auto';
+  stockCanvas.style.position = 'absolute';
+  stockCanvas.style.top = '0';
+  stockCanvas.style.left = '0';
+  stockCanvas.style.transform = 'translateY(-130px)'; // Start above
+  stockCanvas.style.transition = 'transform 0.6s ease-out';
+  renderStick(stockCanvas, geometry, 'stock');
+
+  // Foil canvas (bottom)
+  const foilCanvas = document.createElement('canvas');
+  foilCanvas.width = 480;
+  foilCanvas.height = 120;
+  foilCanvas.style.display = 'block';
+  foilCanvas.style.width = '100%';
+  foilCanvas.style.height = 'auto';
+  foilCanvas.style.position = 'absolute';
+  foilCanvas.style.top = '0';
+  foilCanvas.style.left = '0';
+  foilCanvas.style.transform = 'translateY(130px)'; // Start below
+  foilCanvas.style.transition = 'transform 0.6s ease-out';
+  renderStick(foilCanvas, geometry, 'foil');
+
+  // Wrapper to hold both canvases
+  const wrapper = document.createElement('div');
+  wrapper.style.position = 'relative';
+  wrapper.style.width = '100%';
+  wrapper.style.height = '120px'; // Final height
+
+  wrapper.appendChild(stockCanvas);
+  wrapper.appendChild(foilCanvas);
+  canvasContainer.appendChild(wrapper);
+  resultArea.appendChild(canvasContainer);
+
+  // Play snap sound if it exists
+  const snapAudio = document.querySelector('audio#snap-sound') as HTMLAudioElement | null;
+  if (snapAudio) {
+    snapAudio.play().catch(() => {/* Ignore audio errors */});
+  }
+
+  // Trigger snap animation
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      stockCanvas.style.transform = 'translateY(0)';
+      foilCanvas.style.transform = 'translateY(0)';
+    });
+  });
+
+  // Add Seam Mode button after animation
+  setTimeout(() => {
+    const seamBtn = document.createElement('button');
+    seamBtn.textContent = 'Enter Seam Mode';
+    seamBtn.style.padding = '1rem 2rem';
+    seamBtn.style.marginTop = '1rem';
+    seamBtn.style.fontSize = '1rem';
+    seamBtn.addEventListener('click', () => enterSeamMode(geometry));
+    resultArea.appendChild(seamBtn);
+
+    // Add Forge Lab button
+    const forgeBtn = document.createElement('button');
+    forgeBtn.textContent = 'Visit Forge Lab';
+    forgeBtn.style.padding = '1rem 2rem';
+    forgeBtn.style.marginTop = '0.5rem';
+    forgeBtn.style.fontSize = '1rem';
+    forgeBtn.style.background = '#3a2a1a';
+    forgeBtn.style.color = '#d97706';
+    forgeBtn.addEventListener('click', () => {
+      location.hash = '#forge';
+    });
+    resultArea.appendChild(forgeBtn);
+  }, 700);
+}
+
+async function renderMismatchedHalves(): Promise<void> {
+  if (!stockHalf || !foilHalf) return;
+
+  const resultArea = document.getElementById('result-area')!;
+
+  // Generate geometry for both halves (they may differ)
+  const stockSeed = await computeV2DrawingSeed(stockHalf.record);
+  const stockGeometry = describeStickWithSeed(stockHalf.record.offer.amount, stockSeed);
+
+  const foilSeed = await computeV2DrawingSeed(foilHalf.record);
+  const foilGeometry = describeStickWithSeed(foilHalf.record.offer.amount, foilSeed);
+
+  // Create canvas container with visible misalignment
+  const canvasContainer = document.createElement('div');
+  canvasContainer.style.position = 'relative';
+  canvasContainer.style.margin = '2rem auto';
+  canvasContainer.style.maxWidth = '480px';
+  canvasContainer.style.width = '100%';
+
+  // Stock canvas
+  const stockCanvas = document.createElement('canvas');
+  stockCanvas.width = 480;
+  stockCanvas.height = 120;
+  stockCanvas.style.display = 'block';
+  stockCanvas.style.width = '100%';
+  stockCanvas.style.height = 'auto';
+  stockCanvas.style.marginBottom = '20px'; // Gap between halves
+  renderStick(stockCanvas, stockGeometry, 'stock');
+
+  // Foil canvas (offset to show misalignment)
+  const foilCanvas = document.createElement('canvas');
+  foilCanvas.width = 480;
+  foilCanvas.height = 120;
+  foilCanvas.style.display = 'block';
+  foilCanvas.style.width = '100%';
+  foilCanvas.style.height = 'auto';
+  foilCanvas.style.transform = 'translateX(15px)'; // Horizontal offset
+  foilCanvas.style.opacity = '0.9';
+  renderStick(foilCanvas, foilGeometry, 'foil');
+
+  canvasContainer.appendChild(stockCanvas);
+  canvasContainer.appendChild(foilCanvas);
+  resultArea.appendChild(canvasContainer);
+}
+
+function enterSeamMode(geometry: StickGeometry): void {
+  if (isInSeamMode || !stockHalf || !foilHalf) return;
+  isInSeamMode = true;
+
+  // Create fullscreen overlay
+  const overlay = document.createElement('div');
+  overlay.style.cssText = `
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: #0a0a0a;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    margin: 0;
+  `;
+
+  // Stock canvas (top half)
+  const stockCanvas = document.createElement('canvas');
+  stockCanvas.width = 480;
+  stockCanvas.height = 120;
+  stockCanvas.style.width = '100%';
+  stockCanvas.style.maxWidth = '480px';
+  stockCanvas.style.height = 'auto';
+  stockCanvas.style.display = 'block';
+  renderStick(stockCanvas, geometry, 'stock');
+
+  // Seam glow (thin line between halves)
+  const seam = document.createElement('div');
+  seam.style.width = '100%';
+  seam.style.maxWidth = '480px';
+  seam.style.height = '2px';
+  seam.style.background = 'linear-gradient(to right, transparent, #4ade80, transparent)';
+  seam.style.boxShadow = '0 0 10px #4ade80';
+  seam.style.margin = '0';
+
+  // Foil canvas (bottom half)
+  const foilCanvas = document.createElement('canvas');
+  foilCanvas.width = 480;
+  foilCanvas.height = 120;
+  foilCanvas.style.width = '100%';
+  foilCanvas.style.maxWidth = '480px';
+  foilCanvas.style.height = 'auto';
+  foilCanvas.style.display = 'block';
+  renderStick(foilCanvas, geometry, 'foil');
+
+  overlay.appendChild(stockCanvas);
+  overlay.appendChild(seam);
+  overlay.appendChild(foilCanvas);
+
+  // Exit on tap or Escape
+  const exitSeamMode = () => {
+    if (isInSeamMode && overlay.parentNode) {
+      document.body.removeChild(overlay);
+      isInSeamMode = false;
+      document.removeEventListener('keydown', handleKeyDown);
+      overlay.removeEventListener('click', exitSeamMode);
+    }
+  };
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      exitSeamMode();
+    }
+  };
+
+  overlay.addEventListener('click', exitSeamMode);
+  document.addEventListener('keydown', handleKeyDown);
+
+  document.body.appendChild(overlay);
+}
