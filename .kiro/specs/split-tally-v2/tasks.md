@@ -550,6 +550,17 @@ npx serve dist -p 5173
 
 ---
 
+### T18e — About pictures and a Forge Lab that explains itself (NEXT.md "T19"; REQ-V2-87..91)
+
+- [x] `public/art-kiroween.svg`, `public/art-halloween.svg`: original ASCII-only banners (viewBox 800x360, under 15 KB, no external references).
+- [x] `src/main-v2.ts`: About shows the Kiroween banner first and the Halloween banner before the history text (`<img src="./...">`, width 100%, alt text). `renderAboutScreen` is exported for tests.
+- [x] `public/sw.js`: both pictures are cached together with `index.html`.
+- [x] `src/screens/forge.ts`: title and subtitle, three-line "How it works" (values from the demo stick), "Show an honest pair first" with a green pass message, one explanation line under every cheat button, CAUGHT / NOT CAUGHT panel with "What the forger tried" and "Which check caught it: step N of 7", counter "Cheats tried: X of 14 - caught: Y". `data-attack` attributes and attack logic unchanged.
+- [x] `tests/forge-lab.test.ts`, `tests/about-art.test.ts`.
+- [ ] Run `npx tsc --noEmit`, `npx vitest run`, `npm run build` (done by the maintainer). Look at both banners in a browser; they were drawn without a preview.
+
+---
+
 ## Optional polish (if time remains)
 
 ### T19 — Accessibility audit (1 hour)

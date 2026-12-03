@@ -1,6 +1,7 @@
 /**
  * Forge Lab - T10B: Attack demonstrations with real matchHalves verification
  * Each attack builds from ONE honest pair and runs the real match algorithm.
+ * T19: the screen explains itself (how it works, one line per cheat, verdict panel, counter).
  */
 
 import { generateKeypair, signOffer, signAcceptance, generateSecret, sha256, exportRawPublicKey } from '../crypto-v2';
@@ -26,61 +27,247 @@ export type AttackType =
   | 'bothStock'
   | 'honest';
 
+type CheatType = Exclude<AttackType, 'honest'>;
+
+/** The practice debt. Used to build the demo stick and to write the "How it works" text. */
+const DEMO = {
+  amount: 100,
+  currency: 'USD',
+  memo: 'Hackathon Bounty',
+  creditor: 'Alice',
+  debtor: 'Bob',
+} as const;
+
+const TOTAL_CHECKS = 7;
+const HONEST_LABEL = 'Show an honest pair first';
+const HONEST_EXPLAIN = 'Nothing is changed. This is what an untouched pair looks like.';
+const HONEST_TRIED = 'Nothing. This is an honest pair.';
+
+interface CheatInfo {
+  id: CheatType;
+  label: string;
+  /** One plain-English line shown under the button label. */
+  explain: string;
+  /** What the forger tried, shown in the result panel. */
+  tried: string;
+}
+
+interface CheatGroup {
+  title: string;
+  cheats: CheatInfo[];
+}
+
+const CHEAT_GROUPS: CheatGroup[] = [
+  {
+    title: 'Change one half',
+    cheats: [
+      {
+        id: 'changeAmountOneHalf',
+        label: 'Change Amount (stock only)',
+        explain: 'Alice raises the amount on her own half by 1. Bob\'s half stays the same.',
+        tried: 'Change the amount on only the stock half.',
+      },
+      {
+        id: 'changeMemoOneHalf',
+        label: 'Change Memo (stock only)',
+        explain: 'Alice adds extra words to the note on her own half only.',
+        tried: 'Change the memo text on only the stock half.',
+      },
+      {
+        id: 'flipCreditorSigBitOneHalf',
+        label: 'Flip Creditor Sig (stock only)',
+        explain: 'Alice damages her own signature on her half only.',
+        tried: 'Corrupt the creditor signature on only the stock half.',
+      },
+    ],
+  },
+  {
+    title: 'Rewrite both halves',
+    cheats: [
+      {
+        id: 'changeAmountBothHalves',
+        label: 'Rewrite Amount (both halves)',
+        explain: 'Someone raises the amount by 1 on both halves so they still agree.',
+        tried: 'Rewrite the amount on both halves to match.',
+      },
+      {
+        id: 'flipCreditorSigBitBothHalves',
+        label: 'Flip Creditor Sig (both)',
+        explain: 'Someone damages Alice\'s signature on both halves.',
+        tried: 'Corrupt the creditor signature on both halves.',
+      },
+      {
+        id: 'changeStockHashBothHalves',
+        label: 'Change Stock Hash (both)',
+        explain: 'Someone swaps the fingerprint of Alice\'s secret on both halves.',
+        tried: 'Change the stock hash on both halves to match.',
+      },
+      {
+        id: 'swapPublicKeyBothHalves',
+        label: 'Swap Public Key (both)',
+        explain: 'Someone puts a stranger\'s signing key on both halves.',
+        tried: 'Replace the creditor public key on both halves.',
+      },
+    ],
+  },
+  {
+    title: 'Cheat with acceptance or secrets',
+    cheats: [
+      {
+        id: 'removeAcceptanceBothHalves',
+        label: 'Remove Acceptance',
+        explain: 'Someone erases Bob\'s signed "yes" from both halves.',
+        tried: 'Remove the acceptance signature from both halves.',
+      },
+      {
+        id: 'swapAcceptanceBothHalves',
+        label: 'Swap Acceptance',
+        explain: 'Someone pastes in a "yes" that was signed for a different stick.',
+        tried: 'Swap in an acceptance signature from a different stick.',
+      },
+      {
+        id: 'changeCreditorSigAfterAcceptance',
+        label: 'Re-sign After Acceptance',
+        explain: 'Alice signs the offer again with a new key after Bob already said yes.',
+        tried: 'Re-sign the offer after the debtor already accepted.',
+      },
+      {
+        id: 'creditorForgesAcceptance',
+        label: 'Creditor Forges Acceptance',
+        explain: 'Alice pretends to be Bob and signs the "yes" herself.',
+        tried: 'Creditor creates a fake stock using their own key as debtor.',
+      },
+      {
+        id: 'secondPersonAccepts',
+        label: 'Second Person Accepts',
+        explain: 'A stranger signs the same offer and Alice shows that instead of Bob\'s "yes".',
+        tried: 'A second person accepts the same offer with their own key.',
+      },
+      {
+        id: 'stockSecretFromOtherStick',
+        label: 'Wrong Stock Secret',
+        explain: 'Alice uses the secret from some other stick instead of her own.',
+        tried: 'Use a stock secret from a completely different stick.',
+      },
+      {
+        id: 'bothStock',
+        label: 'Both Stock (not foil)',
+        explain: 'Both halves are labelled as Alice\'s half, and none is Bob\'s.',
+        tried: 'Present two stock halves instead of stock and foil.',
+      },
+    ],
+  },
+];
+
+const CHEAT_COUNT = CHEAT_GROUPS.reduce((n, g) => n + g.cheats.length, 0);
+const CHEAT_BY_ID: Record<string, CheatInfo> = {};
+for (const g of CHEAT_GROUPS) {
+  for (const c of g.cheats) CHEAT_BY_ID[c.id] = c;
+}
+
 let demoStick: { stock: TallyHalf; foil: TallyHalf } | null = null;
 let secondStick: { stock: TallyHalf; foil: TallyHalf } | null = null;
 let demoStockGeometry: StickGeometry | null = null;
 
+// Which cheats were tried in this visit to the screen, and which of those were caught.
+let triedCheats = new Set<string>();
+let caughtCheats = new Set<string>();
+
+function updateCounter(): void {
+  const el = document.getElementById('cheat-counter');
+  if (el) {
+    el.textContent = `Cheats tried: ${triedCheats.size} of ${CHEAT_COUNT} - caught: ${caughtCheats.size}`;
+  }
+}
+
+function makeAttackButton(id: AttackType, label: string, explain: string, variant: string): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.className = `attack-btn ${variant}`;
+  btn.setAttribute('data-attack', id);
+  btn.style.cssText = 'width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; text-align: left;';
+
+  const labelEl = document.createElement('span');
+  labelEl.className = 'attack-label';
+  labelEl.textContent = label;
+  btn.appendChild(labelEl);
+
+  const explainEl = document.createElement('span');
+  explainEl.className = 'attack-explain';
+  explainEl.style.cssText = 'font-size: 0.85rem; font-weight: normal; opacity: 0.85;';
+  explainEl.textContent = explain;
+  btn.appendChild(explainEl);
+
+  return btn;
+}
+
 export async function renderForgeScreen(root: HTMLElement): Promise<void> {
+  triedCheats = new Set<string>();
+  caughtCheats = new Set<string>();
+
   root.innerHTML = `
     <div class="v2-container">
       <h1>Forge Lab</h1>
-      <p>Try to cheat. Watch the app catch it.</p>
+      <p id="forge-subtitle">A safe place to try cheating on a tally stick.</p>
+
+      <section id="how-it-works" style="margin: 1.5rem 0; padding: 1rem; background: #120d07; border: 1px solid #5a3a1a; border-radius: 8px;">
+        <h2 style="margin-bottom: 0.5rem;">How it works</h2>
+        <ol style="margin: 0; padding-left: 1.4rem; line-height: 1.65;">
+          <li id="how-step-1"></li>
+          <li id="how-step-2"></li>
+          <li id="how-step-3"></li>
+        </ol>
+      </section>
       
       <div id="init-status" style="margin: 1rem 0; padding: 0.5rem; background: #1a1a1a; border-radius: 4px; min-height: 1.5rem; color: #a89070;">
         Loading demo stick...
       </div>
+
+      <div id="honest-slot" style="margin-bottom: 1rem;"></div>
+
+      <p id="cheat-counter" style="margin: 0.5rem 0; font-weight: bold; color: #f5c842;"></p>
       
-      <div style="margin: 2rem 0; padding: 1rem; background: #1a3a1a; border-radius: 4px;">
-        <p style="margin: 0.5rem 0; color: #4ade80; font-weight: bold;">Demo Stick: "Hackathon Bounty" - 100 USD from Alice to Bob</p>
-      </div>
-      
-      <div id="result-area" style="margin: 2rem 0; scroll-margin-top: 100px;"></div>
+      <div id="result-area" aria-live="polite" style="margin: 1rem 0 2rem 0; scroll-margin-top: 100px;"></div>
       
       <button id="btn-reset" class="btn-secondary" style="display: none; margin: 1rem 0; width: 100%;">Reset</button>
       
-      <button class="attack-btn btn-primary" data-attack="honest" style="width: 100%;">✓ Honest Pair (no cheating)</button>
-      
-      <h3 style="margin: 2rem 0 1rem 0; color: #d4a574;">Change one half</h3>
-      <div class="attack-group" style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.5rem;">
-        <button class="attack-btn btn-secondary" data-attack="changeAmountOneHalf">Change Amount (stock only)</button>
-        <button class="attack-btn btn-secondary" data-attack="changeMemoOneHalf">Change Memo (stock only)</button>
-        <button class="attack-btn btn-secondary" data-attack="flipCreditorSigBitOneHalf">Flip Creditor Sig (stock only)</button>
-      </div>
-      
-      <h3 style="margin: 2rem 0 1rem 0; color: #d4a574;">Rewrite both halves</h3>
-      <div class="attack-group" style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.5rem;">
-        <button class="attack-btn btn-secondary" data-attack="changeAmountBothHalves">Rewrite Amount (both halves)</button>
-        <button class="attack-btn btn-secondary" data-attack="flipCreditorSigBitBothHalves">Flip Creditor Sig (both)</button>
-        <button class="attack-btn btn-secondary" data-attack="changeStockHashBothHalves">Change Stock Hash (both)</button>
-        <button class="attack-btn btn-secondary" data-attack="swapPublicKeyBothHalves">Swap Public Key (both)</button>
-      </div>
-      
-      <h3 style="margin: 2rem 0 1rem 0; color: #d4a574;">Cheat with acceptance or secrets</h3>
-      <div class="attack-group" style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.5rem;">
-        <button class="attack-btn btn-secondary" data-attack="removeAcceptanceBothHalves">Remove Acceptance</button>
-        <button class="attack-btn btn-secondary" data-attack="swapAcceptanceBothHalves">Swap Acceptance</button>
-        <button class="attack-btn btn-secondary" data-attack="changeCreditorSigAfterAcceptance">Re-sign After Acceptance</button>
-        <button class="attack-btn btn-secondary" data-attack="creditorForgesAcceptance">Creditor Forges Acceptance</button>
-        <button class="attack-btn btn-secondary" data-attack="secondPersonAccepts">Second Person Accepts</button>
-        <button class="attack-btn btn-secondary" data-attack="stockSecretFromOtherStick">Wrong Stock Secret</button>
-        <button class="attack-btn btn-secondary" data-attack="bothStock">Both Stock (not foil)</button>
-      </div>
+      <div id="cheat-groups"></div>
       
       <div id="status-line" style="margin-top: 2rem; padding: 0.5rem; text-align: center; color: #a89070; font-size: 0.85rem; border-top: 1px solid #5a3a1a;">
         Ready
       </div>
     </div>
   `;
+
+  // Plain-English intro (textContent, values come from the demo stick constants)
+  document.getElementById('how-step-1')!.textContent =
+    `We made a practice debt: ${DEMO.debtor} owes ${DEMO.creditor} ${DEMO.amount} ${DEMO.currency}.`;
+  document.getElementById('how-step-2')!.textContent =
+    'Pick a cheat below. The app changes the practice stick that way.';
+  document.getElementById('how-step-3')!.textContent =
+    'The app runs its checks and shows where the cheat is caught.';
+
+  // Buttons: the honest case first, then every cheat with its one-line explanation
+  document.getElementById('honest-slot')!.appendChild(
+    makeAttackButton('honest', HONEST_LABEL, HONEST_EXPLAIN, 'btn-primary')
+  );
+
+  const groupsEl = document.getElementById('cheat-groups')!;
+  for (const group of CHEAT_GROUPS) {
+    const h3 = document.createElement('h3');
+    h3.style.cssText = 'margin: 2rem 0 1rem 0; color: #d4a574;';
+    h3.textContent = group.title;
+    groupsEl.appendChild(h3);
+
+    const list = document.createElement('div');
+    list.className = 'attack-group';
+    list.style.cssText = 'display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.5rem;';
+    for (const cheat of group.cheats) {
+      list.appendChild(makeAttackButton(cheat.id, cheat.label, cheat.explain, 'btn-secondary'));
+    }
+    groupsEl.appendChild(list);
+  }
+
+  updateCounter();
 
   // Register ALL click handlers SYNCHRONOUSLY before any await
   document.querySelectorAll('.attack-btn').forEach(btn => {
@@ -163,11 +350,11 @@ export async function loadDemoStick(): Promise<{ stock: TallyHalf; foil: TallyHa
   const creditorPublicKey = await exportRawPublicKey(creditorKeyPair.publicKey);
 
   const offer: TallyOffer = {
-    amount: 100,
-    currency: 'USD',
-    memo: 'Hackathon Bounty',
-    creditor: 'Alice',
-    debtor: 'Bob',
+    amount: DEMO.amount,
+    currency: DEMO.currency,
+    memo: DEMO.memo,
+    creditor: DEMO.creditor,
+    debtor: DEMO.debtor,
     createdAt: new Date().toISOString(),
     stockHash,
     creditorPublicKey,
@@ -231,6 +418,99 @@ async function computeStockGeometry(stock: TallyHalf): Promise<StickGeometry> {
   return describeStickWithSeed(stock.record.offer.amount, seed);
 }
 
+type Verdict = 'honest-pass' | 'honest-fail' | 'caught' | 'not-caught';
+
+interface VerdictStyle {
+  heading: string;
+  background: string;
+  border: string;
+  color: string;
+}
+
+const VERDICT_STYLES: Record<Verdict, VerdictStyle> = {
+  'honest-pass': {
+    heading: `No cheating: all ${TOTAL_CHECKS} checks pass.`,
+    background: '#0a2010',
+    border: '#4ade80',
+    color: '#4ade80',
+  },
+  'honest-fail': {
+    heading: 'Unexpected: the honest pair was rejected.',
+    background: '#2a1a05',
+    border: '#fbbf24',
+    color: '#fbbf24',
+  },
+  caught: {
+    heading: 'CAUGHT',
+    background: '#140404',
+    border: '#f87171',
+    color: '#ff5a4d',
+  },
+  'not-caught': {
+    heading: 'NOT CAUGHT',
+    background: '#2a1a05',
+    border: '#fbbf24',
+    color: '#fbbf24',
+  },
+};
+
+function buildVerdictPanel(
+  verdict: Verdict,
+  tried: string,
+  result: { success: boolean; step: number; reason: string }
+): HTMLElement {
+  const style = VERDICT_STYLES[verdict];
+  const panel = document.createElement('div');
+  panel.id = 'verdict-panel';
+  panel.setAttribute('data-verdict', verdict);
+  panel.style.cssText = `
+    padding: 1rem;
+    margin-bottom: 1rem;
+    background: ${style.background};
+    border-radius: 4px;
+    border: 2px solid ${style.border};
+    border-left-width: 6px;
+  `;
+
+  const heading = document.createElement('h2');
+  heading.className = 'verdict-heading';
+  heading.textContent = style.heading;
+  const big = verdict === 'caught' || verdict === 'not-caught';
+  heading.style.cssText = `
+    margin: 0 0 0.75rem 0;
+    color: ${style.color};
+    font-size: ${big ? '2.4rem' : '1.4rem'};
+    letter-spacing: ${big ? '0.12em' : '0.02em'};
+    text-shadow: none;
+  `;
+  panel.appendChild(heading);
+
+  const triedLine = document.createElement('p');
+  triedLine.className = 'verdict-tried';
+  triedLine.style.cssText = 'margin: 0 0 0.5rem 0; color: #e0e0e0;';
+  const triedLabel = document.createElement('strong');
+  triedLabel.textContent = 'What the forger tried';
+  triedLine.appendChild(triedLabel);
+  triedLine.appendChild(document.createTextNode(`: ${tried}`));
+  panel.appendChild(triedLine);
+
+  const checkLine = document.createElement('p');
+  checkLine.className = 'verdict-check';
+  checkLine.style.cssText = `margin: 0; color: ${style.color}; font-weight: bold;`;
+  if (verdict === 'caught') {
+    checkLine.textContent = `Which check caught it: step ${result.step} of ${TOTAL_CHECKS} - ${result.reason}`;
+  } else if (verdict === 'not-caught') {
+    checkLine.textContent = `Which check caught it: none. This cheat passed all ${TOTAL_CHECKS} checks. That is a real gap, not part of the demo.`;
+  } else if (verdict === 'honest-pass') {
+    checkLine.textContent = `All ${TOTAL_CHECKS} checks passed because nothing was changed.`;
+  } else {
+    checkLine.textContent = `Failed at step ${result.step} of ${TOTAL_CHECKS} - ${result.reason}`;
+  }
+  panel.appendChild(checkLine);
+
+  return panel;
+}
+
 async function runAttack(attackType: AttackType): Promise<void> {
   if (!demoStick || !secondStick || !demoStockGeometry) return;
 
@@ -250,31 +530,19 @@ async function runAttack(attackType: AttackType): Promise<void> {
     // Run matchHalves
     const result = await matchHalves(stock, foil);
 
+    let verdict: Verdict;
+    if (attackType === 'honest') {
+      verdict = result.success ? 'honest-pass' : 'honest-fail';
+    } else {
+      verdict = result.success ? 'not-caught' : 'caught';
+      triedCheats.add(attackType);
+      if (result.success) caughtCheats.delete(attackType);
+      else caughtCheats.add(attackType);
+      updateCounter();
+    }
+
     resultArea.innerHTML = '';
-
-    // Show two-line plain English explanation
-    const explanation = document.createElement('div');
-    explanation.style.cssText = `
-      padding: 1rem;
-      margin-bottom: 1rem;
-      background: ${result.success ? '#1a4d1a' : '#4d1a1a'};
-      border-radius: 4px;
-      border-left: 4px solid ${result.success ? '#4ade80' : '#f87171'};
-    `;
-
-    const whatLine = document.createElement('p');
-    whatLine.style.cssText = 'margin: 0 0 0.5rem 0; color: #e0e0e0; font-weight: 500;';
-    whatLine.textContent = getWhatForgerTried(attackType);
-    explanation.appendChild(whatLine);
-
-    const caughtLine = document.createElement('p');
-    caughtLine.style.cssText = `margin: 0; color: ${result.success ? '#4ade80' : '#f87171'}; font-weight: bold;`;
-    caughtLine.textContent = result.success 
-      ? '✓ All 7 verification steps passed.'
-      : `Caught at step ${result.step}: ${result.reason}`;
-    explanation.appendChild(caughtLine);
-
-    resultArea.appendChild(explanation);
+    resultArea.appendChild(buildVerdictPanel(verdict, getWhatForgerTried(attackType), result));
 
     // Show halves
     if (!result.success) {
@@ -304,40 +572,8 @@ async function runAttack(attackType: AttackType): Promise<void> {
 }
 
 function getWhatForgerTried(attackType: AttackType): string {
-  switch (attackType) {
-    case 'honest':
-      return 'What the forger tried: Nothing — this is an honest pair.';
-    case 'changeAmountOneHalf':
-      return 'What the forger tried: Change the amount on only the stock half.';
-    case 'changeMemoOneHalf':
-      return 'What the forger tried: Change the memo text on only the stock half.';
-    case 'flipCreditorSigBitOneHalf':
-      return 'What the forger tried: Corrupt the creditor signature on only the stock half.';
-    case 'changeAmountBothHalves':
-      return 'What the forger tried: Rewrite the amount on both halves to match.';
-    case 'flipCreditorSigBitBothHalves':
-      return 'What the forger tried: Corrupt the creditor signature on both halves.';
-    case 'changeStockHashBothHalves':
-      return 'What the forger tried: Change the stock hash on both halves to match.';
-    case 'swapPublicKeyBothHalves':
-      return 'What the forger tried: Replace the creditor public key on both halves.';
-    case 'removeAcceptanceBothHalves':
-      return 'What the forger tried: Remove the acceptance signature from both halves.';
-    case 'swapAcceptanceBothHalves':
-      return 'What the forger tried: Swap in an acceptance signature from a different stick.';
-    case 'changeCreditorSigAfterAcceptance':
-      return 'What the forger tried: Re-sign the offer after the debtor already accepted.';
-    case 'creditorForgesAcceptance':
-      return 'What the forger tried: Creditor creates a fake stock using their own key as debtor.';
-    case 'secondPersonAccepts':
-      return 'What the forger tried: A second person accepts the same offer with their own key.';
-    case 'stockSecretFromOtherStick':
-      return 'What the forger tried: Use a stock secret from a completely different stick.';
-    case 'bothStock':
-      return 'What the forger tried: Present two stock halves instead of stock and foil.';
-    default:
-      return 'What the forger tried: Unknown attack.';
-  }
+  if (attackType === 'honest') return HONEST_TRIED;
+  return CHEAT_BY_ID[attackType]?.tried ?? 'Unknown attack.';
 }
 
 async function applyAttack(stock: TallyHalf, foil: TallyHalf, attack: AttackType, secondStick: { stock: TallyHalf; foil: TallyHalf }): Promise<void> {

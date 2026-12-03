@@ -298,3 +298,17 @@ The system shall pass all v1 property tests (P-A through P-F), plus these new pr
 
 **REQ-V2-86** "Check the halves" on a card shall open Match with exactly that stick loaded: this device's half for the card's role, plus the half for the other role when this device holds it for the same record. It shall not load the newest stick in their place. Opening Match from the nav shall keep loading the newest stick, also after a card was used.
 
+---
+
+## Part G: About pictures and Forge Lab explainer (T18e)
+
+**REQ-V2-87** The About screen shall show the original banner `art-kiroween.svg` at the top and the original banner `art-halloween.svg` before the history text, each as an `<img>` with a relative `src` (`./art-kiroween.svg`), width 100% and meaningful alt text. Both files shall be ASCII-only SVG under 15 KB with no external references, fonts or images, and shall not copy any brand mark.
+
+**REQ-V2-88** The service worker shall cache both pictures together with `index.html`, so About looks the same offline.
+
+**REQ-V2-89** The Forge Lab shall open with the title "Forge Lab", the subtitle "A safe place to try cheating on a tally stick.", and a three-line "How it works" list that names the demo stick's real debtor, creditor, amount and currency.
+
+**REQ-V2-90** The Forge Lab shall offer "Show an honest pair first", which runs the existing honest case and shows "No cheating: all 7 checks pass." in green. Every one of the 14 cheat buttons shall show a one-line plain-English explanation under its label.
+
+**REQ-V2-91** After a cheat the Forge Lab shall show a large "CAUGHT" heading, "What the forger tried", and "Which check caught it: step N of 7 - reason". If a cheat passes all checks it shall show "NOT CAUGHT" and say so plainly. A counter shall read "Cheats tried: X of 14 - caught: Y".
+

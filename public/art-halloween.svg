@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 360" role="img" aria-labelledby="t d">
+  <title id="t">All Hallows' Eve</title>
+  <desc id="d">A candlelit wooden table with a notched tally stick split into two halves, tall candles, a carved pumpkin and bats flying across a dark room.</desc>
+  <defs>
+    <radialGradient id="room" cx="0.5" cy="0.65" r="0.8">
+      <stop offset="0" stop-color="#5a2a0c"/>
+      <stop offset="0.55" stop-color="#241008"/>
+      <stop offset="1" stop-color="#0a0508"/>
+    </radialGradient>
+    <linearGradient id="table" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7a4520"/>
+      <stop offset="1" stop-color="#2c1408"/>
+    </linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e0a468"/>
+      <stop offset="1" stop-color="#9a5a28"/>
+    </linearGradient>
+    <linearGradient id="wax" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#d8c8a0"/>
+      <stop offset="0.5" stop-color="#fff4d8"/>
+      <stop offset="1" stop-color="#c0ae84"/>
+    </linearGradient>
+    <radialGradient id="flame" cx="0.5" cy="0.7" r="0.6">
+      <stop offset="0" stop-color="#fffbe0"/>
+      <stop offset="0.5" stop-color="#ffd24a"/>
+      <stop offset="1" stop-color="#ff7a10"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffc060" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#ffc060" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="pump" cx="0.45" cy="0.35" r="0.75">
+      <stop offset="0" stop-color="#ffb347"/>
+      <stop offset="0.6" stop-color="#ee6410"/>
+      <stop offset="1" stop-color="#8a2c04"/>
+    </radialGradient>
+    <radialGradient id="moon" cx="0.4" cy="0.4" r="0.7">
+      <stop offset="0" stop-color="#fffbe6"/>
+      <stop offset="1" stop-color="#d8c27a"/>
+    </radialGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff0a0"/>
+      <stop offset="1" stop-color="#f5a623"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <path id="bat" d="M0,0 C-6,-8 -16,-10 -26,-4 C-22,-3 -20,0 -18,4 C-14,0 -10,1 -6,5 C-4,3 -2,4 0,8 C2,4 4,3 6,5 C10,1 14,0 18,4 C20,0 22,-3 26,-4 C16,-10 6,-8 0,0 Z"/>
+  </defs>
+
+  <rect width="800" height="360" fill="url(#room)"/>
+
+  <circle cx="705" cy="80" r="70" fill="url(#halo)" opacity="0.6"/>
+  <circle cx="705" cy="80" r="34" fill="url(#moon)"/>
+  <circle cx="695" cy="72" r="6" fill="#d9c47c" opacity="0.6"/>
+  <circle cx="714" cy="90" r="4" fill="#d9c47c" opacity="0.6"/>
+
+  <g fill="#0a0508">
+    <use href="#bat" transform="translate(130,110) scale(1.1)"/>
+    <use href="#bat" transform="translate(250,70) scale(0.8) rotate(-10)"/>
+    <use href="#bat" transform="translate(560,120) scale(1) rotate(8)"/>
+    <use href="#bat" transform="translate(660,170) scale(0.7) rotate(-6)"/>
+    <use href="#bat" transform="translate(60,190) scale(0.7) rotate(12)"/>
+  </g>
+
+  <ellipse cx="400" cy="250" rx="330" ry="120" fill="url(#halo)" opacity="0.7"/>
+
+  <path d="M0,262 L800,262 L800,360 L0,360 Z" fill="url(#table)"/>
+  <rect x="0" y="262" width="800" height="6" fill="#a8683a"/>
+  <g stroke="#1c0c04" stroke-width="1.2" opacity="0.5" fill="none">
+    <path d="M0,290 Q200,284 400,292 T800,288"/>
+    <path d="M0,318 Q200,312 400,322 T800,316"/>
+    <path d="M0,344 Q200,340 400,348 T800,344"/>
+  </g>
+
+  <g>
+    <ellipse cx="400" cy="330" rx="220" ry="12" fill="#000" opacity="0.35"/>
+    <path d="M250,276 L550,276 L550,300 L538,296 L526,303 L514,296 L502,303 L490,296 L478,303 L466,296 L454,303 L442,296 L430,303 L418,296 L406,303 L394,296 L382,303 L370,296 L358,303 L346,296 L334,303 L322,296 L310,303 L298,296 L286,303 L274,296 L262,303 L250,296 Z" fill="url(#wood)" stroke="#4a2408" stroke-width="1.5"/>
+    <path d="M250,302 L262,309 L274,302 L286,309 L298,302 L310,309 L322,302 L334,309 L346,302 L358,309 L370,302 L382,309 L394,302 L406,309 L418,302 L430,309 L442,302 L454,309 L466,302 L478,309 L490,302 L502,309 L514,302 L526,309 L538,302 L550,306 L550,328 L250,328 Z" fill="url(#wood)" stroke="#4a2408" stroke-width="1.5"/>
+    <g fill="#2c1204">
+      <rect x="262" y="276" width="10" height="14"/>
+      <rect x="290" y="276" width="5" height="8"/>
+      <rect x="304" y="276" width="5" height="8"/>
+      <rect x="318" y="276" width="5" height="8"/>
+      <rect x="346" y="276" width="10" height="14"/>
+      <rect x="374" y="276" width="5" height="8"/>
+      <rect x="388" y="276" width="5" height="8"/>
+      <rect x="416" y="276" width="14" height="16"/>
+      <rect x="448" y="276" width="5" height="8"/>
+      <rect x="462" y="276" width="5" height="8"/>
+      <rect x="490" y="276" width="10" height="14"/>
+      <rect x="518" y="276" width="5" height="8"/>
+      <rect x="262" y="314" width="10" height="14"/>
+      <rect x="290" y="320" width="5" height="8"/>
+      <rect x="304" y="320" width="5" height="8"/>
+      <rect x="318" y="320" width="5" height="8"/>
+      <rect x="346" y="314" width="10" height="14"/>
+      <rect x="374" y="320" width="5" height="8"/>
+      <rect x="388" y="320" width="5" height="8"/>
+      <rect x="416" y="312" width="14" height="16"/>
+      <rect x="448" y="320" width="5" height="8"/>
+      <rect x="462" y="320" width="5" height="8"/>
+      <rect x="490" y="314" width="10" height="14"/>
+      <rect x="518" y="320" width="5" height="8"/>
+    </g>
+    <g stroke="#a86a34" stroke-width="1" opacity="0.7">
+      <path d="M254,282 L544,282"/><path d="M254,288 L544,288"/>
+      <path d="M254,314 L412,314"/><path d="M254,319 L544,319"/>
+    </g>
+  </g>
+
+  <g>
+    <circle cx="150" cy="170" r="70" fill="url(#halo)"/>
+    <ellipse cx="150" cy="268" rx="30" ry="8" fill="#5a3a1a"/>
+    <rect x="132" y="180" width="36" height="88" rx="4" fill="url(#wax)"/>
+    <path d="M136,180 Q136,196 140,200 Q144,192 144,180 Z M158,180 Q158,204 162,210 Q166,196 166,180 Z" fill="#fff8e6"/>
+    <path d="M150,180 L150,170" stroke="#2a1a0a" stroke-width="2"/>
+    <path d="M150,132 Q164,154 160,168 Q150,176 140,168 Q136,152 150,132 Z" fill="url(#flame)" filter="url(#glow)"/>
+
+    <circle cx="660" cy="190" r="60" fill="url(#halo)"/>
+    <ellipse cx="660" cy="268" rx="26" ry="7" fill="#5a3a1a"/>
+    <rect x="645" y="204" width="30" height="64" rx="4" fill="url(#wax)"/>
+    <path d="M660,204 L660,195" stroke="#2a1a0a" stroke-width="2"/>
+    <path d="M660,160 Q672,180 668,193 Q660,200 652,193 Q648,178 660,160 Z" fill="url(#flame)" filter="url(#glow)"/>
+
+    <circle cx="400" cy="225" r="40" fill="url(#halo)"/>
+    <ellipse cx="400" cy="268" rx="18" ry="5" fill="#5a3a1a"/>
+    <rect x="391" y="236" width="18" height="32" rx="3" fill="url(#wax)"/>
+    <path d="M400,236 L400,230" stroke="#2a1a0a" stroke-width="1.5"/>
+    <path d="M400,206 Q408,220 405,229 Q400,234 395,229 Q392,220 400,206 Z" fill="url(#flame)" filter="url(#glow)"/>
+  </g>
+
+  <g>
+    <ellipse cx="722" cy="330" rx="62" ry="10" fill="#000" opacity="0.4"/>
+    <ellipse cx="690" cy="300" rx="34" ry="42" fill="url(#pump)"/>
+    <ellipse cx="754" cy="300" rx="34" ry="42" fill="url(#pump)"/>
+    <ellipse cx="722" cy="300" rx="38" ry="46" fill="url(#pump)"/>
+    <path d="M718,256 Q716,244 726,238 Q732,248 728,257 Z" fill="#4a5a1a"/>
+    <g fill="#ffe060" filter="url(#glow)">
+      <polygon points="702,292 716,292 709,278"/>
+      <polygon points="728,292 742,292 735,278"/>
+      <path d="M702,308 Q722,324 742,308 L738,314 L732,310 L726,318 L720,310 L714,318 L708,312 Z"/>
+    </g>
+  </g>
+
+  <g filter="url(#glow)">
+    <text x="400" y="62" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="42" font-style="italic" font-weight="bold" fill="url(#cap)" stroke="#5a2a00" stroke-width="1">All Hallows' Eve</text>
+  </g>
+</svg>

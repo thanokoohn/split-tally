@@ -2,6 +2,7 @@
  * All URLs are built from the service worker scope, so the app works from any sub-path.
  * - index.html: network-first, cached copy when offline
  * - hashed assets (assets/): cache-first
+ * - About pictures (EXTRA_URLS): cached together with index.html
  * - everything else (same-origin GET only): network-first with cache fallback
  */
 'use strict';
@@ -14,6 +15,10 @@ var INDEX_URL = new URL('./', SCOPE).href;
 var INDEX_PATHS = [SCOPE_PATH, SCOPE_PATH + 'index.html'];
 var ASSETS_PATH = new URL('assets/', SCOPE).pathname;
 var SELF_URL = self.location.href;
+// Pictures on the About screen. They are not named in index.html, so they are cached explicitly.
+var EXTRA_URLS = ['art-kiroween.svg', 'art-halloween.svg'].map(function (name) {
+  return new URL(name, SCOPE).href;
+});
 
 function isCacheable(res) {
   return res && res.ok && res.type === 'basic' && !res.redirected;
@@ -79,7 +84,9 @@ async function storeIndex(cache, response) {
   await cache.put(INDEX_URL, response.clone());
   var html = await response.text();
   var seen = {};
-  await Promise.all(urlsFromIndex(html).map(function (u) { return cacheOne(cache, u, seen); }));
+  var urls = urlsFromIndex(html);
+  EXTRA_URLS.forEach(function (u) { if (urls.indexOf(u) === -1) urls.push(u); });
+  await Promise.all(urls.map(function (u) { return cacheOne(cache, u, seen); }));
   var keys = await cache.keys();
   await Promise.all(keys.map(function (req) {
     var path = new URL(req.url).pathname;

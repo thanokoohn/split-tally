@@ -191,13 +191,36 @@ async function render() {
   }
 }
 
-function renderAboutScreen(root: HTMLElement): void {
+function createAboutPicture(file: string, alt: string): HTMLImageElement {
+  const img = document.createElement('img');
+  // Relative path: the app is served from a sub-path such as /split-tally/
+  img.src = './' + file;
+  img.alt = alt;
+  img.width = 800;
+  img.height = 360;
+  img.style.cssText = 'display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid #5a3a1a; margin: 0 0 1rem 0;';
+  return img;
+}
+
+export function renderAboutScreen(root: HTMLElement): void {
   const container = document.createElement('div');
   container.style.cssText = 'max-width: 600px; margin: 0 auto; padding: 2rem 1rem;';
+
+  container.appendChild(createAboutPicture(
+    'art-kiroween.svg',
+    'Kiroween 2026 banner: a night sky with a full moon, a glowing jack-o\'-lantern whose carved teeth look like tally notches, and a friendly ghost holding half of a notched wooden stick.',
+  ));
 
   const h1 = document.createElement('h1');
   h1.textContent = 'About Split Tally';
   container.appendChild(h1);
+
+  const historyPicture = createAboutPicture(
+    'art-halloween.svg',
+    'All Hallows\' Eve banner: a candlelit table with a tally stick split into two notched halves, three candles, a carved pumpkin and bats.',
+  );
+  historyPicture.style.marginTop = '1rem';
+  container.appendChild(historyPicture);
 
   const sections = [
     {
