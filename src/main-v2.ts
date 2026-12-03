@@ -7,6 +7,7 @@ import { renderAcceptScreen } from './screens/accept';
 import { renderCompleteScreen } from './screens/complete';
 import { renderMatchScreen } from './screens/match';
 import { renderForgeScreen } from './screens/forge';
+import { renderStoryScreen } from './screens/story';
 import { THEME_CSS } from './theme';
 
 let themeInjected = false;
@@ -124,6 +125,7 @@ function getRoute(): string {
   if (hash.startsWith('#h=')) return 'match'; // Half URL (T9)
   if (hash === '#match') return 'match'; // Match screen direct link
   if (hash === '#forge') return 'forge'; // Forge Lab (T10)
+  if (hash === '#story') return 'story'; // Story mode (T16)
   if (hash === '#about') return 'about'; // About screen
   return 'cut';
 }
@@ -157,6 +159,10 @@ async function render() {
     case 'forge':
       root.innerHTML = '';
       await renderForgeScreen(root);
+      break;
+    case 'story':
+      root.innerHTML = '';
+      await renderStoryScreen(root);
       break;
     case 'about':
       root.innerHTML = '';

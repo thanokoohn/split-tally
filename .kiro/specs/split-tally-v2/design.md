@@ -461,6 +461,21 @@ scanLoop();
 
 ---
 
+## Story mode (T16, Part A)
+
+- Route `#story`, file `src/screens/story.ts`. One engine, three eras as data (`STORY_ERAS`): past (hazel, Agnes/Walter, 23 shilling), today (glass, Alice/Bob, 50 USD), someday (ghost, Nova/Kai, 40 H2O).
+- Six scenes per era: Loan, Cut, Split, Dispute, Truth, Repaid. Scene state is module-level (`currentEra`, `currentScene`) and the stick is built lazily in memory by `generateStoryStick`.
+- Keys come from `generateKeypair(role, id, true)` (skipStorage). Story mode never touches IndexedDB.
+- Dispute: `buildDisputedPair` clones the foil, sets `offer.amount` to the disputed claim, and the real `matchHalves` reports the step and reason (step 1, offer hash mismatch).
+- Truth: real `matchHalves` on the honest pair, then the notch legend from `geometry.notches`.
+- Repaid: `settleStory` signs with `signSettlement` over `recordHash = computeV2DrawingSeed(record)`, amount and timestamp for both parties, then verifies both with `verifySettlementSignature`. The SETTLED stamp shows only if both are true. "Try to fake the repayment" re-verifies with amount + 1 (`verifyStorySettlement`) and prints the real result.
+- Materials: `renderStick(canvas, geometry, role, material = 'hazel')`. Geometry is shared. Only the palette differs. Glass and ghost add a shadow glow on notches and split edge; ghost adds scan lines. Hazel takes the same code path as before.
+- Mood: full-width stage background per era (inline gradients), CSS classes injected once for ghost flicker, fade, green hue shift and bonfire glow. All animations are disabled under `prefers-reduced-motion: reduce`. No image files.
+- Not changed: `canonicalOffer`, `canonicalAcceptance`, `canonicalSettlement`, encoding, `matchHalves`, scanning, stick geometry. The Cut screen only gets the story button.
+- The two-phone settlement handshake is Part D, not Part A.
+
+---
+
 ## Seam mode UI
 
 ```

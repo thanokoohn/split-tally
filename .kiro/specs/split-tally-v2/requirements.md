@@ -188,6 +188,28 @@ Requirements use EARS (Easy Approach to Requirements Syntax).
 
 **REQ-V2-51** A new hook `.kiro/hooks/review-crypto-changes.json` shall be created: when files in `src/crypto-v2.ts`, `src/match-v2.ts`, or `mcp-server/*.ts` are saved, Kiro shall run a semantic review focusing on cryptographic correctness (signature binding, non-extractable key handling, acceptance covers creditor signature, role-flip resistance).
 
+---
+
+## Story mode: Halloween resurrection narrative (T16)
+
+**REQ-V2-52** The system shall provide a "Story" mode (#story route) that demonstrates the stick lifecycle through three Halloween-themed eras: "Halloween past" (hazel wood, Agnes/Walter), "Halloween today" (glass material, Alice/Bob), and "Halloween someday" (ghost material on Mars, Nova/Kai).
+
+**REQ-V2-53** Each era shall present six scenes: (1) Loan context, (2) Cut with full stick rendered, (3) Split with halves moving apart, (4) Dispute where borrower claims smaller amount and REAL matchHalves detects tampering, (5) Truth where honest halves REAL matchHalves succeeds and snap together, (6) Repaid where BOTH parties sign settlement with signSettlement over recordHash and verification shows "SETTLED".
+
+**REQ-V2-54** The story engine shall use in-memory keys only (generateKeypair with skipStorage: true) and shall NEVER write to IndexedDB.
+
+**REQ-V2-55** The renderStick function shall accept an optional material parameter ("hazel" | "glass" | "ghost") that changes only visual styling while preserving identical geometry (notches, split path) for all materials.
+
+**REQ-V2-56** The story mode shall demonstrate real settlement: both creditor and debtor sign with signSettlement(recordHash, amount, timestamp, privateKey) where recordHash is the SHA-256 from computeV2DrawingSeed, and both signatures must verify with verifySettlementSignature before showing "SETTLED".
+
+**REQ-V2-57** The story mode shall include a "Try to fake the repayment" button that modifies the settled amount and shows that signature verification then fails with the real result.
+
+**REQ-V2-58** Story mode entry shall be a large btn-primary button at the TOP of the Cut screen: "Play the Halloween story \u2014 no second phone needed". A "Story" link shall be added to the top bar only if all links fit in ONE row at 360px width.
+
+**REQ-V2-59** The story mode shall display a progress indicator ("Then 2/6"), Next/Back navigation buttons, and an era picker allowing jumps to any of the three eras. All scenes shall fit 390x844px screens.
+
+**REQ-V2-60** The story mode shall end with: "Wood, glass, light. Same four moves: cut, split, match, settle." and buttons to "Cut your own stick", "Forge Lab", and "Replay the story".
+
 **REQ-V2-52** The file `docs/kiro-journal.md` shall be created and updated after each major milestone (e.g., "Handshake protocol implemented", "Camera scanning working", "Forge Lab complete") to document how Kiro was used, what worked well, and any friction points.
 
 **REQ-V2-53** Each journal entry shall be 2-4 sentences; the file shall grow incrementally, not be written all at once at the end.

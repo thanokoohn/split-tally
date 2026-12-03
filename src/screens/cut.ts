@@ -16,6 +16,12 @@ export async function renderCutScreen(root: HTMLElement): Promise<void> {
         <p class="tagline">Inspired by the English tally sticks, 1100s-1834.</p>
       </div>
 
+      <div style="max-width: 600px; margin: 0 auto 2rem; padding: 0 1rem;">
+        <button type="button" id="btn-story" class="btn-primary" style="width: 100%; font-size: 1rem; padding: 1rem;">
+          Play the Halloween story \u2014 no second phone needed
+        </button>
+      </div>
+
       <div class="form-container">
         <h2>Cut a New Stick</h2>
         <div class="form-grid">
@@ -57,6 +63,11 @@ export async function renderCutScreen(root: HTMLElement): Promise<void> {
 
   const btn = document.getElementById('btn-cut') as HTMLButtonElement;
   const demoBtn = document.getElementById('btn-demo') as HTMLButtonElement;
+  const storyBtn = document.getElementById('btn-story') as HTMLButtonElement;
+  
+  storyBtn.addEventListener('click', () => {
+    location.hash = '#story';
+  });
   
   demoBtn.addEventListener('click', () => {
     (document.getElementById('f-amount') as HTMLInputElement).value = '50';

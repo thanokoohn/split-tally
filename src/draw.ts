@@ -210,13 +210,19 @@ export function describeStickWithSeed(amount: number, seed: Uint8Array): StickGe
  * role "stock" → top half, transparent below the jagged split edge
  * role "foil"  → bottom half, transparent above the jagged split edge
  *
+ * material:
+ *  - 'hazel' (default): medieval wood tally
+ *  - 'glass': translucent, cold, hard-edged
+ *  - 'ghost': ethereal, faint, spectral
+ *
  * Canvas should be 480×120 for both halves so the two transparent images
  * overlap perfectly when stacked.
  */
 export function renderStick(
   canvas: HTMLCanvasElement,
   geometry: StickGeometry,
-  role: 'full' | 'stock' | 'foil'
+  role: 'full' | 'stock' | 'foil',
+  material: 'hazel' | 'glass' | 'ghost' = 'hazel'
 ): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -256,17 +262,122 @@ export function renderStick(
 
   if (role !== 'full') { ctx.save(); ctx.clip(halfPath); }
 
-  // ── Cylinder shading: flat split hazel wood ────────────────────────────────
-  // Less tube-like, more like a split flat stick
+  // ── Material palette ────────────────────────────────────────────
+  type Palette = {
+    cylStops:    Array<{ pos: number; color: string }>;
+    barkTop:     string;
+    barkBottom:  string;
+    barkLine:    string;
+    endGrain:    (ring: number) => { stroke: string; alpha: number };
+    grainLine:   (opacity: number) => string;
+    notchFill:   string;
+    notchLight:  string;
+    notchDark:   string;
+    specular:    { light: string; mid: string };
+    splitDash:   string;
+    splitMain:   string;
+    splitLight:  string;
+    splitDark:   string;
+    splitDarkSoft?: string; // outer fibre line, if fainter than the middle one
+    shadowAlpha: number;
+    glow?:       string;   // shadow colour for notches and split edge (absent for hazel)
+    scanLines?:  boolean;  // thin horizontal scan lines (ghost)
+  };
+
+  const palettes: Record<'hazel' | 'glass' | 'ghost', Palette> = {
+    hazel: {
+      cylStops: [
+        { pos: 0,    color: '#4a2410' },
+        { pos: 0.10, color: '#8a5020' },
+        { pos: 0.25, color: '#c07838' },
+        { pos: 0.45, color: '#d89050' },
+        { pos: 0.55, color: '#d89050' },
+        { pos: 0.75, color: '#c07838' },
+        { pos: 0.90, color: '#8a5020' },
+        { pos: 1,    color: '#4a2410' },
+      ],
+      barkTop:     '#3a1c08',
+      barkBottom:  '#2a1404',
+      barkLine:    'rgba(20,10,2,0.3)',
+      endGrain:    (ring) => ({ stroke: `hsl(30,${35 + ring * 6}%,${18 + ring * 8}%)`, alpha: 0.6 }),
+      grainLine:   (opacity) => `rgba(60,25,5,${opacity})`,
+      notchFill:   '#0a0400',
+      notchLight:  'rgba(240,160,60,0.7)',
+      notchDark:   'rgba(5,2,0,0.9)',
+      specular:    { light: 'rgba(255,240,200,0.12)', mid: 'rgba(255,240,200,0.07)' },
+      splitDash:   'rgba(80,40,10,0.5)',
+      splitMain:   'rgba(30,12,2,0.95)',
+      splitLight:  'rgba(240,180,80,0.25)',
+      splitDark:   'rgba(15,6,0,0.5)',
+      splitDarkSoft: 'rgba(15,6,0,0.25)',
+      shadowAlpha: 0.30,
+    },
+    // Black phone glass; notches and split edge glow jack-o'-lantern orange.
+    glass: {
+      cylStops: [
+        { pos: 0,    color: '#030407' },
+        { pos: 0.10, color: '#080a10' },
+        { pos: 0.25, color: '#0f121a' },
+        { pos: 0.45, color: '#161a24' },
+        { pos: 0.55, color: '#161a24' },
+        { pos: 0.75, color: '#0f121a' },
+        { pos: 0.90, color: '#080a10' },
+        { pos: 1,    color: '#030407' },
+      ],
+      barkTop:     '#020305',
+      barkBottom:  '#020305',
+      barkLine:    'rgba(255,255,255,0.04)',
+      endGrain:    (ring) => ({ stroke: `hsl(25,90%,${28 + ring * 6}%)`, alpha: 0.35 }),
+      grainLine:   (opacity) => `rgba(255,255,255,${opacity * 0.25})`,
+      notchFill:   '#ff7a14',
+      notchLight:  'rgba(255,214,140,0.95)',
+      notchDark:   'rgba(190,60,0,0.9)',
+      specular:    { light: 'rgba(255,255,255,0.12)', mid: 'rgba(255,255,255,0.05)' },
+      splitDash:   'rgba(255,130,30,0.65)',
+      splitMain:   'rgba(255,130,30,0.95)',
+      splitLight:  'rgba(255,205,130,0.75)',
+      splitDark:   'rgba(255,90,0,0.55)',
+      shadowAlpha: 0.20,
+      glow:        'rgba(255,120,20,0.9)',
+    },
+    // Translucent stick made of light: pale cyan and violet, soft glow, scan lines.
+    ghost: {
+      cylStops: [
+        { pos: 0,    color: 'rgba(160,130,255,0.30)' },
+        { pos: 0.10, color: 'rgba(150,170,255,0.34)' },
+        { pos: 0.25, color: 'rgba(150,220,255,0.40)' },
+        { pos: 0.45, color: 'rgba(190,245,255,0.46)' },
+        { pos: 0.55, color: 'rgba(190,245,255,0.46)' },
+        { pos: 0.75, color: 'rgba(150,220,255,0.40)' },
+        { pos: 0.90, color: 'rgba(150,170,255,0.34)' },
+        { pos: 1,    color: 'rgba(160,130,255,0.30)' },
+      ],
+      barkTop:     'rgba(170,140,255,0.35)',
+      barkBottom:  'rgba(170,140,255,0.35)',
+      barkLine:    'rgba(220,235,255,0.15)',
+      endGrain:    (ring) => ({ stroke: `hsl(270,${60 + ring * 8}%,${75 + ring * 5}%)`, alpha: 0.4 }),
+      grainLine:   (opacity) => `rgba(210,240,255,${opacity * 0.8})`,
+      notchFill:   'rgba(110,70,220,0.55)',
+      notchLight:  'rgba(190,250,255,0.95)',
+      notchDark:   'rgba(180,150,255,0.8)',
+      specular:    { light: 'rgba(255,255,255,0.18)', mid: 'rgba(255,255,255,0.08)' },
+      splitDash:   'rgba(190,240,255,0.55)',
+      splitMain:   'rgba(200,245,255,0.9)',
+      splitLight:  'rgba(220,255,255,0.7)',
+      splitDark:   'rgba(180,140,255,0.6)',
+      shadowAlpha: 0.10,
+      glow:        'rgba(150,235,255,0.85)',
+      scanLines:   true,
+    },
+  };
+
+  const pal = palettes[material];
+
+  // ── Cylinder shading ────────────────────────────────────────────
   const cylGrad = ctx.createLinearGradient(0, 0, 0, H);
-  cylGrad.addColorStop(0,    '#4a2410');   // lighter bark top
-  cylGrad.addColorStop(0.10, '#8a5020');   // bark-to-sapwood
-  cylGrad.addColorStop(0.25, '#c07838');   // sapwood
-  cylGrad.addColorStop(0.45, '#d89050');   // mid-tone
-  cylGrad.addColorStop(0.55, '#d89050');   // flat center (less cylinder)
-  cylGrad.addColorStop(0.75, '#c07838');   // receding
-  cylGrad.addColorStop(0.90, '#8a5020');   // lower sapwood
-  cylGrad.addColorStop(1,    '#4a2410');   // lighter bottom
+  for (const stop of pal.cylStops) {
+    cylGrad.addColorStop(stop.pos, stop.color);
+  }
   ctx.fillStyle = cylGrad;
   ctx.fillRect(0, 0, W, H);
 
@@ -276,7 +387,7 @@ export function renderStick(
 
   function drawBarkBand(edgeY: number, dir: 1 | -1): void {
     c.save();
-    c.fillStyle = dir === 1 ? '#3a1c08' : '#2a1404';
+    c.fillStyle = dir === 1 ? pal.barkTop : pal.barkBottom;
     c.beginPath();
     c.moveTo(0, edgeY);
     for (let i = 0; i <= bjCount; i++) {
@@ -289,7 +400,7 @@ export function renderStick(
     c.closePath();
     c.fill();
     // Fewer bark texture lines
-    c.strokeStyle = 'rgba(20,10,2,0.3)';
+    c.strokeStyle = pal.barkLine;
     c.lineWidth = 0.8;
     const barkLineSpacing = 4;
     for (let i = 0; i < bjCount; i += barkLineSpacing) {
@@ -315,11 +426,11 @@ export function renderStick(
     const rx = W * 0.012;
     for (let ring = 2; ring >= 0; ring--) {
       const f   = ring / 2;
-      const col = `hsl(30,${35 + ring * 6}%,${18 + ring * 8}%)`;
+      const { stroke: col, alpha } = pal.endGrain(ring);
       c.save();
       c.strokeStyle = col;
       c.lineWidth   = 0.8;
-      c.globalAlpha = 0.6;
+      c.globalAlpha = alpha;
       c.beginPath();
       c.ellipse(cx, H * 0.5, rx * (1 - f * 0.3), ry * (0.80 - f * 0.15), 0, 0, Math.PI * 2);
       c.stroke();
@@ -333,7 +444,7 @@ export function renderStick(
   ctx.save();
   for (const grain of geometry.grainLines) {
     const lineY = grain.y * H;
-    ctx.strokeStyle = `rgba(60,25,5,${grain.opacity})`;
+    ctx.strokeStyle = pal.grainLine(grain.opacity);
     ctx.lineWidth = 0.8;
     ctx.beginPath();
     for (let x = 0; x <= W; x += 2) {
@@ -347,6 +458,7 @@ export function renderStick(
   // ── Notches — V-shaped cuts, identical on both halves ───────────
   // Higher contrast, clearly visible
   ctx.save();
+  if (pal.glow) { ctx.shadowColor = pal.glow; ctx.shadowBlur = 8; }
   for (const notch of geometry.notches) {
     const nx = notch.x * sx;
     const nw = notch.width * sx;
@@ -359,14 +471,14 @@ export function renderStick(
     ctx.lineTo(nx + half,   nd);
     ctx.lineTo(nx + nw,     0);
     ctx.closePath();
-    ctx.fillStyle = '#0a0400';  // darker fill for contrast
+    ctx.fillStyle = pal.notchFill;
     ctx.fill();
     // Left face highlight (brighter)
-    ctx.strokeStyle = 'rgba(240,160,60,0.7)';
+    ctx.strokeStyle = pal.notchLight;
     ctx.lineWidth   = 1.2;
     ctx.beginPath(); ctx.moveTo(nx, 0); ctx.lineTo(nx + half, nd); ctx.stroke();
     // Right face shadow (deeper)
-    ctx.strokeStyle = 'rgba(5,2,0,0.9)';
+    ctx.strokeStyle = pal.notchDark;
     ctx.lineWidth   = 1.2;
     ctx.beginPath(); ctx.moveTo(nx + half, nd); ctx.lineTo(nx + nw, 0); ctx.stroke();
 
@@ -376,12 +488,12 @@ export function renderStick(
     ctx.lineTo(nx + half,   H - nd);
     ctx.lineTo(nx + nw,     H);
     ctx.closePath();
-    ctx.fillStyle = '#0a0400';
+    ctx.fillStyle = pal.notchFill;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(240,160,60,0.7)';
+    ctx.strokeStyle = pal.notchLight;
     ctx.lineWidth   = 1.2;
     ctx.beginPath(); ctx.moveTo(nx, H); ctx.lineTo(nx + half, H - nd); ctx.stroke();
-    ctx.strokeStyle = 'rgba(5,2,0,0.9)';
+    ctx.strokeStyle = pal.notchDark;
     ctx.lineWidth   = 1.2;
     ctx.beginPath(); ctx.moveTo(nx + half, H - nd); ctx.lineTo(nx + nw, H); ctx.stroke();
   }
@@ -389,16 +501,25 @@ export function renderStick(
 
   // ── Specular highlight (top-centre horizontal stripe) ───────────
   const specGrad = ctx.createLinearGradient(0, H * 0.3, 0, H * 0.6);
-  specGrad.addColorStop(0,   'rgba(255,240,200,0.12)');
-  specGrad.addColorStop(0.4, 'rgba(255,240,200,0.07)');
+  specGrad.addColorStop(0,   pal.specular.light);
+  specGrad.addColorStop(0.4, pal.specular.mid);
   specGrad.addColorStop(1,   'rgba(0,0,0,0)');
   ctx.fillStyle = specGrad;
   ctx.fillRect(0, H * 0.3, W, H * 0.3);
 
+  // ── Scan lines (ghost only) ─────────────────────────────────────
+  if (pal.scanLines) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(210,240,255,0.12)';
+    for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
+    ctx.restore();
+  }
+
   // ── Split edge treatment ─────────────────────────────────────────
   if (role === 'full') {
     ctx.save();
-    ctx.strokeStyle = 'rgba(80,40,10,0.5)';
+    if (pal.glow) { ctx.shadowColor = pal.glow; ctx.shadowBlur = 8; }
+    ctx.strokeStyle = pal.splitDash;
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
@@ -413,10 +534,11 @@ export function renderStick(
   } else {
     // Torn wood fiber appearance — multiple fine lines
     ctx.save();
+    if (pal.glow) { ctx.shadowColor = pal.glow; ctx.shadowBlur = 8; }
     
     // Main dark split line
     ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(30,12,2,0.95)';
+    ctx.strokeStyle = pal.splitMain;
     ctx.beginPath();
     ctx.moveTo(0, spY(0));
     for (let i = 0; i < segCount; i++) ctx.lineTo(i * segW, spY(i));
@@ -426,9 +548,8 @@ export function renderStick(
     // Wood fiber strands (multiple light/dark lines)
     for (let pass = 0; pass < 3; pass++) {
       const offset = pass - 1;  // -1, 0, 1
-      const alpha = pass === 1 ? 0.5 : 0.25;
       ctx.lineWidth = 0.6;
-      ctx.strokeStyle = offset < 0 ? `rgba(240,180,80,${alpha})` : `rgba(15,6,0,${alpha})`;
+      ctx.strokeStyle = offset < 0 ? pal.splitLight : offset > 0 ? (pal.splitDarkSoft ?? pal.splitDark) : pal.splitDark;
       ctx.beginPath();
       ctx.moveTo(0, spY(0) + offset);
       for (let i = 0; i < segCount; i++) {
@@ -442,13 +563,14 @@ export function renderStick(
     }
 
     // Shadow gradient along the torn edge
+    if (pal.glow) ctx.shadowBlur = 0;
     const isStock = role === 'stock';
     const shadowGrad = ctx.createLinearGradient(0, splitCY - 14 * sy, 0, splitCY + 14 * sy);
     if (isStock) {
       shadowGrad.addColorStop(0, 'rgba(0,0,0,0)');
-      shadowGrad.addColorStop(1, 'rgba(0,0,0,0.30)');
+      shadowGrad.addColorStop(1, `rgba(0,0,0,${pal.shadowAlpha})`);
     } else {
-      shadowGrad.addColorStop(0, 'rgba(0,0,0,0.30)');
+      shadowGrad.addColorStop(0, `rgba(0,0,0,${pal.shadowAlpha})`);
       shadowGrad.addColorStop(1, 'rgba(0,0,0,0)');
     }
     ctx.fillStyle = shadowGrad;

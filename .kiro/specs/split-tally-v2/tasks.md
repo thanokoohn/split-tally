@@ -441,6 +441,19 @@ npx serve dist -p 5173
 
 ---
 
+### T16b — Halloween story mode, Part A (REQ-V2-52..60)
+
+- [x] `src/screens/story.ts`: route `#story`, three eras as data, six scenes, era picker, Next/Back, "Then n/6" progress.
+- [x] `renderStick(canvas, geometry, role, material = 'hazel' | 'glass' | 'ghost')` in `src/draw.ts`; geometry unchanged, default output unchanged.
+- [x] Route `#story` in `src/main-v2.ts`; large button at the top of the Cut screen.
+- [x] Dispute and Truth scenes call the real `matchHalves`. Repaid scene uses `signSettlement` / `verifySettlementSignature` on `computeV2DrawingSeed` hash for both parties; "Try to fake the repayment" re-verifies with amount + 1.
+- [x] Keys in memory only (`skipStorage`); no IndexedDB writes.
+- [x] `tests/story.test.ts`: per era honest match true and disputed match false; both settlement signatures verify and amount + 1 fails creditor verification; all four IndexedDB stores stay empty.
+- [ ] Run `npx tsc --noEmit`, `npx vitest run`, `npm run build` (done by the maintainer; expect exactly 2 known "indexedDB is not defined" unhandled errors).
+- Not started: Parts B, C, D (including the two-phone settlement handshake).
+
+---
+
 ### T17 — Kiro usage tasks (2 hours)
 
 #### T17a — Update steering files
