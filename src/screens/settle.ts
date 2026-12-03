@@ -24,6 +24,7 @@ import {
   verifyProposal,
   verifySettlement,
   type RawRecord,
+  type SettlementProposal,
 } from '../settlement';
 import { findLocalRecord, loadVerifiedSettlement, saveSettlement } from '../settlement-store';
 
@@ -141,6 +142,36 @@ async function appendSettledStick(box: HTMLElement, record: TallyRecord, settlem
   box.appendChild(describeSettlement(settlement, record.offer.currency));
 }
 
+// ── Creditor: start a settlement proposal ──
+
+async function showProposalQR(record: TallyRecord, proposal: SettlementProposal): Promise<void> {
+  const url = settlementUrl('s', encodeProposal(proposal));
+  await showQRFullscreen(url, {
+    title: `Settle ${record.offer.amount} ${record.offer.currency}`,
+    subtitle: 'The debtor scans this with their phone camera and opens the link',
+    warning: 'Show this only to the debtor',
+    errorCorrectionLevel: 'L',
+  });
+}
+
+/**
+ * Start the proposal flow for one stick held by this phone as creditor: check the saved key,
+ * sign the proposal and show its QR. Returns a message for the person when it cannot start,
+ * or null once the QR was shown. Never throws.
+ */
+export async function startSettlementProposal(record: TallyRecord, recordId: string): Promise<string | null> {
+  try {
+    const key = await retrievePrivateKey('creditor', recordId);
+    if (!key) return MSG_NO_CREDITOR_KEY;
+    if (!(await keyMatchesPublicKey(key, record.offer.creditorPublicKey))) return MSG_WRONG_KEY;
+    const proposal = await createProposal(record, key);
+    await showProposalQR(record, proposal);
+    return null;
+  } catch (err) {
+    return `Could not create the settlement: ${messageOf(err)}`;
+  }
+}
+
 // ── Creditor: the Settle section on the Match screen ──
 
 /** Add the settle section under a verified match. Never throws. */
@@ -197,15 +228,9 @@ export async function appendSettleSection(parent: HTMLElement, rawRecord: RawRec
       status.textContent = 'Signing...';
       try {
         const proposal = await createProposal(record, key);
-        const url = settlementUrl('s', encodeProposal(proposal));
         status.textContent =
           'Show this QR to the debtor. Their phone checks it and shows a confirmation QR. Open that link here to finish.';
-        await showQRFullscreen(url, {
-          title: `Settle ${record.offer.amount} ${record.offer.currency}`,
-          subtitle: 'The debtor scans this with their phone camera and opens the link',
-          warning: 'Show this only to the debtor',
-          errorCorrectionLevel: 'L',
-        });
+        await showProposalQR(record, proposal);
       } catch (err) {
         status.textContent = `Could not create the settlement: ${messageOf(err)}`;
       } finally {

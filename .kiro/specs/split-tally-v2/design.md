@@ -850,6 +850,20 @@ Split Tally v2 — built for **Kiroween 2026**, Resurrection category.
 
 ---
 
+## Part F: My sticks (REQ-V2-78..85)
+
+- `src/screens/sticks.ts`: `renderSticksScreen(root)`, plus pure helpers `loadStickEntries()`, `computeTotals(entries)`, `describeEntry(entry)`.
+- Data: `listLocalRecords('creditor')` and `listLocalRecords('debtor')` from `src/settlement-store.ts`. No new store, no database version change. Entries are deduplicated by role + record hash and sorted by `offer.createdAt`, newest first.
+- Status: `loadVerifiedSettlement(record)` per entry. A throw counts as OPEN. The stored `settlement` field is never read directly by this screen.
+- Drawing: `describeStickWithSeed(amount, computeV2DrawingSeed(record))` rendered with `renderStick(..., 'full')` on a 480x120 canvas shown at most 240 px wide.
+- Settle: `startSettlementProposal(record, recordId)` in `src/screens/settle.ts` checks the saved creditor key, signs the proposal and shows its QR through the same `showProposalQR` helper that the Match screen uses. It returns a message instead of throwing.
+- Totals: a `Map` keyed by currency text (so a currency named `__proto__` is harmless), one line per currency.
+- Routing: `main-v2.ts` maps `#sticks` to the screen and adds the link. Nav links use `gap: 0.25rem`, `padding: 0.35rem 0.45rem`, `font-size: 0.8rem`, `flex-wrap: nowrap`.
+- Tests: `tests/sticks.test.ts` (jsdom, fake-indexeddb, real signatures).
+- Check the halves (REQ-V2-86): the card calls `selectStickForMatch({ role, recordHash })` from `src/match-selection.ts`, then sets `#match`. `renderMatchScreen` reads it once with `takeMatchSelection()`. When present it clears the loaded halves and calls `loadChosenStick`, which uses the new `findLocalHalf(role, recordHash)` in `src/settlement-store.ts` for this role and for the other role, and skips the newest-stick auto-load. A `showingChosenStick` flag makes the next plain `#match` visit (nav) clear the halves first, so it loads the newest stick as before. A `#h=` link keeps what is loaded.
+
+---
+
 ## Task ordering strategy (for 2-day timeline)
 
 **Goal**: working end-to-end demo (intro → cut → offer QR → scan → accept → acceptance QR → scan → crack → match → seam → Forge Lab → settle → burn) by end of Day 1.

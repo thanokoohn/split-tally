@@ -9,6 +9,7 @@ import { renderMatchScreen } from './screens/match';
 import { renderSettleProposalScreen, renderSettleConfirmScreen } from './screens/settle';
 import { renderForgeScreen } from './screens/forge';
 import { renderStoryScreen } from './screens/story';
+import { renderSticksScreen } from './screens/sticks';
 import { THEME_CSS } from './theme';
 import { registerServiceWorker } from './pwa';
 
@@ -52,13 +53,15 @@ function renderTopbar(): void {
   const nav = document.createElement('nav');
   nav.style.cssText = `
     display: flex;
-    gap: 0.75rem;
+    gap: 0.25rem;
     align-items: center;
+    flex-wrap: nowrap;
   `;
 
   const links = [
     { href: '#', label: 'Cut', route: 'cut' },
     { href: '#match', label: 'Match', route: 'match' },
+    { href: '#sticks', label: 'My sticks', route: 'sticks' },
     { href: '#forge', label: 'Forge Lab', route: 'forge' },
     { href: '#about', label: 'About', route: 'about' },
   ];
@@ -69,10 +72,10 @@ function renderTopbar(): void {
     a.textContent = link.label;
     a.style.cssText = `
       text-decoration: none;
-      padding: 0.35rem 0.6rem;
+      padding: 0.35rem 0.45rem;
       border-radius: 4px;
       color: #a89070;
-      font-size: 0.85rem;
+      font-size: 0.8rem;
       cursor: pointer;
       transition: color 0.15s, background 0.15s;
       white-space: nowrap;
@@ -131,6 +134,7 @@ function getRoute(): string {
   if (hash === '#forge') return 'forge'; // Forge Lab (T10)
   if (hash === '#story') return 'story'; // Story mode (T16)
   if (hash === '#about') return 'about'; // About screen
+  if (hash === '#sticks') return 'sticks'; // My sticks (T18)
   return 'cut';
 }
 
@@ -175,6 +179,10 @@ async function render() {
     case 'story':
       root.innerHTML = '';
       await renderStoryScreen(root);
+      break;
+    case 'sticks':
+      root.innerHTML = '';
+      await renderSticksScreen(root);
       break;
     case 'about':
       root.innerHTML = '';

@@ -539,6 +539,17 @@ npx serve dist -p 5173
 
 ---
 
+### T18d — "My sticks" screen (REQ-V2-78..85)
+
+- [x] `src/screens/sticks.ts`: route `#sticks`, cards per stick and role, totals per currency, empty state, no delete.
+- [x] `src/screens/settle.ts`: `startSettlementProposal` and the shared `showProposalQR` helper (Match screen behaviour unchanged).
+- [x] `src/main-v2.ts`: `#sticks` route and "My sticks" link; compact nav so five links fit one row at 390 px.
+- [x] `tests/sticks.test.ts`: empty state, creditor and debtor sentences, newest first, duplicates, SETTLED from a verified settlement, OPEN for a tampered or half-signed one, totals, HTML not interpreted.
+- [x] Follow-up (REQ-V2-86): "Check the halves" opens Match on that card's stick (`src/match-selection.ts`, `findLocalHalf`, `loadChosenStick` in `match.ts`). Tests with two sticks click the older card; a debtor card; the other half loaded too; nav afterwards loads the newest again.
+- [ ] Run `npx tsc --noEmit`, `npx vitest run`, `npm run build` (done by the maintainer). Check the nav at 390 px by eye.
+
+---
+
 ## Optional polish (if time remains)
 
 ### T19 — Accessibility audit (1 hour)

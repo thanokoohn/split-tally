@@ -276,3 +276,25 @@ The system shall pass all v1 property tests (P-A through P-F), plus these new pr
 
 **REQ-V2-77** All transcript and parsed text shall be written with `textContent`. Voice input shall add no server, account, or analytics.
 
+---
+
+## Part F: My sticks (T18)
+
+**REQ-V2-78** The app shall have a route `#sticks` and a top-bar link "My sticks". The top bar shall stay on one nav row at 390 px width (compact padding, 0.8rem links, no wrapping).
+
+**REQ-V2-79** The screen shall list every stick stored on this device, newest first (by the date agreed on the stick), with one card per stick and role (creditor or debtor). The same stick stored twice for the same role shall show once.
+
+**REQ-V2-80** Each card shall show a plain sentence ("Bob owes you 50 USD" for the creditor, "You owe Alice 50 USD" for the debtor), the memo, the date in en-GB form (3 Dec 2026), a small drawing of the notched stick, and a status badge OPEN or SETTLED.
+
+**REQ-V2-81** A card shall show SETTLED only when `loadVerifiedSettlement` succeeds, that is, when the stick's own signatures and both settlement signatures verify. A stored settlement field alone, a changed amount, a changed signature or a missing debtor signature shall show OPEN.
+
+**REQ-V2-82** An OPEN creditor card shall have a "Settle this debt" button that starts the existing proposal flow for that stick (saved key check, signed proposal, QR). If the flow cannot start, the card shall say why. Every card shall have a "Check the halves" button that opens Match.
+
+**REQ-V2-83** A line at the top shall show, per currency, the open amount owed to you and the open amount you owe. Settled sticks are not counted. When nothing is open the line reads "Nothing open."
+
+**REQ-V2-84** With no sticks the screen shall explain why it is empty and offer "Cut a stick" and "Play the Halloween story". There shall be no delete button.
+
+**REQ-V2-85** All user text on the screen (nicknames, memo, currency) shall be written with `textContent`.
+
+**REQ-V2-86** "Check the halves" on a card shall open Match with exactly that stick loaded: this device's half for the card's role, plus the half for the other role when this device holds it for the same record. It shall not load the newest stick in their place. Opening Match from the nav shall keep loading the newest stick, also after a card was used.
+

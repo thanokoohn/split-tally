@@ -13,6 +13,8 @@ import { HALF_LINK_WARNING } from '../share-link';
 import { startScanning, scanFromImage } from '../scan';
 import { drawHalfPicture } from '../draw-half';
 import { appendSettleSection, addSettledStampIfSettled } from './settle';
+import { takeMatchSelection, type MatchSelection } from '../match-selection';
+import { findLocalHalf } from '../settlement-store';
 
 let stockHalf: TallyHalf | null = null;
 let foilHalf: TallyHalf | null = null;
@@ -21,6 +23,8 @@ let myHalf: TallyHalf | null = null; // The half stored on THIS device
 let stockFingerprint: string | null = null;
 let foilFingerprint: string | null = null;
 let qrOverlayOpen = false;
+// True while the loaded halves came from a card on the My sticks screen
+let showingChosenStick = false;
 
 // Close any QR overlay when route changes
 if (typeof window !== 'undefined') {
@@ -34,6 +38,18 @@ if (typeof window !== 'undefined') {
 }
 
 export async function renderMatchScreen(root: HTMLElement): Promise<void> {
+  // A card on My sticks picks one exact stick. Opening Match from the nav starts fresh again,
+  // so it loads the newest stick as before. A half link (#h=) keeps what is already loaded.
+  const chosen = takeMatchSelection();
+  if (chosen || (showingChosenStick && !location.hash.startsWith('#h='))) {
+    stockHalf = null;
+    foilHalf = null;
+    myHalf = null;
+    stockFingerprint = null;
+    foilFingerprint = null;
+    showingChosenStick = false;
+  }
+
   root.innerHTML = `
     <div class="v2-container">
       <h1>Match</h1>
@@ -128,7 +144,7 @@ export async function renderMatchScreen(root: HTMLElement): Promise<void> {
 
     // Try to auto-load MY half from IndexedDB with timeout
     await Promise.race([
-      autoLoadMyHalf(),
+      chosen ? loadChosenStick(chosen) : autoLoadMyHalf(),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Storage is blocked or slow. Close other tabs of this site and reload.')), 5000))
     ]);
 
@@ -257,6 +273,28 @@ async function autoLoadMyHalf(): Promise<void> {
     // Re-throw so outer catch can display it
     throw err;
   }
+}
+
+// Load exactly the stick picked on the My sticks screen: this phone's half for that role,
+// plus the half for the other role when this phone holds it for the same record.
+async function loadChosenStick(chosen: MatchSelection): Promise<void> {
+  const mine = await findLocalHalf(chosen.role, chosen.recordHash);
+  if (!mine) throw new Error('That stick is no longer stored on this phone.');
+  const other = await findLocalHalf(chosen.role === 'creditor' ? 'debtor' : 'creditor', chosen.recordHash);
+
+  myHalf = mine;
+  for (const half of [mine, other]) {
+    if (!half) continue;
+    if (half.role === 'stock') stockHalf = half;
+    else foilHalf = half;
+  }
+  showingChosenStick = true;
+
+  const myHalfSection = document.getElementById('my-half-section');
+  if (myHalfSection) myHalfSection.style.display = 'block';
+
+  if (stockHalf) stockFingerprint = await computeFingerprint(stockHalf);
+  if (foilHalf) foilFingerprint = await computeFingerprint(foilHalf);
 }
 
 async function computeFingerprint(half: TallyHalf): Promise<string> {
