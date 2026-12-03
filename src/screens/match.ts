@@ -396,35 +396,67 @@ function showLoadMenu(role: 'stock' | 'foil'): void {
 }
 
 async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
+  // The camera preview must be on screen: without it the user cannot aim.
+  const overlay = document.createElement('div');
+  overlay.setAttribute('data-qr-overlay', 'scan');
+  overlay.style.cssText =
+    'position: fixed; inset: 0; background: #0d0a07; z-index: 10000; display: flex; ' +
+    'flex-direction: column; align-items: center; justify-content: center; padding: 1rem; text-align: center;';
+
+  const title = document.createElement('p');
+  title.textContent = "Point the camera at the other phone's half QR";
+  overlay.appendChild(title);
+
+  const video = document.createElement('video');
+  video.muted = true;
+  video.setAttribute('playsinline', 'true');
+  video.style.cssText = 'width: 100%; max-width: 420px; max-height: 60vh; margin: 1rem 0; background: #000;';
+  overlay.appendChild(video);
+
+  const status = document.createElement('p');
+  status.textContent = 'Opening camera...';
+  overlay.appendChild(status);
+
+  const cancel = document.createElement('button');
+  cancel.className = 'btn-secondary';
+  cancel.textContent = 'Cancel';
+  overlay.appendChild(cancel);
+
+  let closed = false;
+  let stopCamera: (() => void) | null = null;
+  const close = () => {
+    closed = true;
+    stopCamera?.();
+    overlay.remove();
+    window.removeEventListener('hashchange', close);
+  };
+  cancel.addEventListener('click', close);
+  window.addEventListener('hashchange', close);
+  document.body.appendChild(overlay);
+
   try {
-    const { result, stop } = await startScanning();
-    
-    result.then(
-      async (scanResult) => {
-        stop();
-        
-        const data = scanResult.data;
-        
-        // Check if it's a half link
-        if (data.startsWith(`${location.origin}${location.pathname}#h=`)) {
-          const encoded = data.split('#h=')[1];
-          await loadHalfFromLink(encoded);
-        } else if (data.startsWith('#h=')) {
-          const encoded = data.slice(3);
-          await loadHalfFromLink(encoded);
-        } else {
-          alert('Not a valid half QR code');
-        }
-        
-        updateUI();
-      },
-      (error) => {
-        stop();
-        alert(`Scan error: ${error.message}`);
-      }
-    );
+    const { result, stop } = await startScanning(video);
+    stopCamera = stop;
+    if (closed) {
+      stop();
+      return;
+    }
+    status.textContent = 'Scanning... hold steady, about 20 cm away';
+
+    const { data } = await result;
+    if (closed) return;
+    const at = data.indexOf('#h=');
+    if (at < 0) {
+      stop();
+      status.textContent = 'That is not a half QR. Ask the other phone to tap "Show My Half (QR)", then try again.';
+      return;
+    }
+    close();
+    await loadHalfFromLink(data.slice(at + 3));
+    updateUI();
   } catch (err) {
-    alert(`Failed to start camera: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    stopCamera?.();
+    status.textContent = `Camera error: ${err instanceof Error ? err.message : 'Unknown error'}`;
   }
 }
 
