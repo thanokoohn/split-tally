@@ -130,6 +130,12 @@ export async function startScanning(
     const track = stream.getVideoTracks?.()[0];
     track?.applyConstraints?.({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {});
     
+    // Zoom in where supported, so the phone can stay far enough away to focus
+    const zoom = (track?.getCapabilities?.() as { zoom?: { max: number } } | undefined)?.zoom;
+    if (zoom) {
+      track!.applyConstraints({ advanced: [{ zoom: Math.min(2, zoom.max) } as MediaTrackConstraintSet] }).catch(() => {});
+    }
+    
     let stopped = false;
     const result = scanVideo(video, options, () => stopped);
     
@@ -165,19 +171,35 @@ export async function scanFromImage(file: File): Promise<ScanResult> {
       return;
     }
     
-    img.onload = () => {
-      canvas.width = img.width;
-      canvas.height = img.height;
-      ctx.drawImage(img, 0, 0);
-      
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsQR(imageData.data, imageData.width, imageData.height);
-      
-      if (code) {
-        resolve({ data: code.data });
-      } else {
-        reject(new Error('No QR code found in image'));
+    img.onload = async () => {
+      if (hasBarcodeDetector()) {
+        try {
+          const Cls = (window as unknown as { BarcodeDetector: new (o: { formats: string[] }) => { detect(i: ImageBitmapSource): Promise<Array<{ rawValue: string }>> } }).BarcodeDetector;
+          const codes = await new Cls({ formats: ['qr_code'] }).detect(img);
+          if (codes.length > 0) {
+            resolve({ data: codes[0].rawValue });
+            return;
+          }
+        } catch {
+          // fall through to jsQR
+        }
       }
+      
+      // Camera photos are very large: try a few sizes
+      const longest = Math.max(img.width, img.height);
+      const scales = [...new Set([1600, 1000, 700].map(t => Math.min(1, t / longest)))];
+      for (const scale of scales) {
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imageData.data, imageData.width, imageData.height);
+        if (code) {
+          resolve({ data: code.data });
+          return;
+        }
+      }
+      reject(new Error('No QR code found in image'));
     };
     
     img.onerror = () => reject(new Error('Failed to load image'));

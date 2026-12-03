@@ -9,7 +9,7 @@ import { encodeHalf, decodeHalf } from '../encoding';
 import { computeV2DrawingSeed } from '../draw-adapter';
 import { describeStickWithSeed, renderStick, type StickGeometry } from '../draw';
 import { showQRFullscreen } from '../qr-display';
-import { startScanning } from '../scan';
+import { startScanning, scanFromImage } from '../scan';
 import { drawHalfPicture } from '../draw-half';
 
 let stockHalf: TallyHalf | null = null;
@@ -145,6 +145,25 @@ export async function renderMatchScreen(root: HTMLElement): Promise<void> {
   }
 
   updateUI();
+  if (location.hash.startsWith('#h=')) {
+    await showLoadResult();
+  }
+}
+
+// After a half arrives from a link, scan or photo, make the outcome impossible to miss
+async function showLoadResult(): Promise<void> {
+  updateUI();
+  const resultArea = document.getElementById('result-area');
+  if (!resultArea) return;
+  if (stockHalf && foilHalf) {
+    await handleVerify();
+  } else if (stockHalf || foilHalf) {
+    const note = document.createElement('p');
+    note.textContent = 'One half received. This browser has no matching half yet: load the other one, or open this link in the browser you used to make or accept the stick.';
+    note.style.cssText = 'padding: 1rem; background: #3a2a1a; border-radius: 4px;';
+    resultArea.appendChild(note);
+  }
+  resultArea.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
 }
 
 // IndexedDB returns records in key (random UUID) order, so pick by creation time.
@@ -431,6 +450,38 @@ async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
     overlay.remove();
     window.removeEventListener('hashchange', close);
   };
+  // Fallback: the phone's own camera app focuses far better than the browser preview
+  const photoLabel = document.createElement('label');
+  photoLabel.className = 'btn-primary';
+  photoLabel.style.cssText = 'display: inline-block; margin-bottom: 0.75rem; cursor: pointer;';
+  photoLabel.textContent = 'Blurry? Take a photo instead';
+  const photoInput = document.createElement('input');
+  photoInput.type = 'file';
+  photoInput.accept = 'image/*';
+  photoInput.setAttribute('capture', 'environment');
+  photoInput.style.display = 'none';
+  photoLabel.appendChild(photoInput);
+  overlay.insertBefore(photoLabel, cancel);
+  photoInput.addEventListener('change', async () => {
+    const file = photoInput.files?.[0];
+    if (!file) return;
+    status.textContent = 'Reading photo...';
+    try {
+      const { data } = await scanFromImage(file);
+      const at = data.indexOf('#h=');
+      if (at < 0) {
+        status.textContent = 'That photo is not a half QR. Try again.';
+        return;
+      }
+      close();
+      await loadHalfFromLink(data.slice(at + 3));
+      await showLoadResult();
+    } catch (err) {
+      status.textContent = `Could not read the photo: ${err instanceof Error ? err.message : 'Unknown error'}`;
+    }
+    photoInput.value = '';
+  });
+
   cancel.addEventListener('click', close);
   window.addEventListener('hashchange', close);
   document.body.appendChild(overlay);
@@ -442,7 +493,7 @@ async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
       stop();
       return;
     }
-    status.textContent = `Scanning (camera ${video.videoWidth}x${video.videoHeight})... fill most of the picture with the QR`;
+    status.textContent = `Scanning (camera ${video.videoWidth}x${video.videoHeight})... hold about 25-30 cm away so it stays sharp`;
 
     const { data } = await result;
     if (closed) return;
@@ -454,8 +505,9 @@ async function startScanForHalf(_role: 'stock' | 'foil'): Promise<void> {
     }
     close();
     await loadHalfFromLink(data.slice(at + 3));
-    updateUI();
+    await showLoadResult();
   } catch (err) {
+    if (closed) return;
     stopCamera?.();
     status.textContent = `Camera error: ${err instanceof Error ? err.message : 'Unknown error'}`;
   }
@@ -593,6 +645,8 @@ function updateUI(): void {
 
   if (verifyBtn) {
     verifyBtn.disabled = !(stockHalf && foilHalf);
+    const reason = document.getElementById('verify-reason');
+    if (reason) reason.textContent = verifyBtn.disabled ? 'Load both halves first' : '';
   }
 }
 
