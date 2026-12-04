@@ -284,10 +284,11 @@ function showWaitingForAcceptance(recordId: string): void {
 
   // Build DOM safely with textContent (no innerHTML)
   const container = document.createElement('div');
-  container.style.cssText = 'background: #f5f5f5; padding: 2rem; margin-top: 2rem; border-radius: 8px;';
+  container.style.cssText = 'background: #1d130a; color: var(--ink); border: 2px solid var(--candle); padding: 2rem; margin-top: 2rem; border-radius: 8px;';
 
   const heading = document.createElement('h2');
   heading.style.marginTop = '0';
+  heading.style.color = 'var(--candle)';
   heading.textContent = '✓ Offer Created';
   container.appendChild(heading);
 
@@ -314,7 +315,7 @@ function showWaitingForAcceptance(recordId: string): void {
   backPara.style.marginTop = '1rem';
   const backLink = document.createElement('a');
   backLink.href = '#';
-  backLink.style.color = '#666';
+  backLink.style.color = 'var(--candle)';
   backLink.textContent = '← Back to form';
   backPara.appendChild(backLink);
   container.appendChild(backPara);
